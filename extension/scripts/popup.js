@@ -1,0 +1,58 @@
+(function () {
+  let config = null;
+
+  function renderPowerState(isOn) {
+    const pill = document.getElementById("power-toggle-btn");
+    const pillText = document.getElementById("power-pill-text");
+    const dot = document.getElementById("status-dot");
+    const title = document.getElementById("status-title");
+    const sub = document.getElementById("status-sub");
+
+    pill.classList.toggle("is-on", isOn);
+    pill.classList.toggle("is-off", !isOn);
+    pill.setAttribute("aria-checked", String(isOn));
+    pillText.textContent = isOn ? "Вкл" : "Выкл";
+
+    dot.classList.toggle("is-on", isOn);
+    title.textContent = isOn ? "Включено" : "Выключено";
+    sub.textContent = isOn ? "Aura Studio активна" : "Стандартная страница браузера";
+  }
+
+  function syncActiveTab(isOn) {
+    if (typeof chrome === "undefined" || !chrome.tabs || !chrome.runtime) return;
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tab = tabs && tabs[0];
+      if (!tab || !tab.id || !tab.url) return;
+      const extNewtab = chrome.runtime.getURL("newtab.html");
+      if (!isOn && (tab.url.startsWith(extNewtab) || tab.url.startsWith("chrome://newtab"))) {
+        chrome.tabs.update(tab.id, { url: "chrome://new-tab-page" }, () => {
+          void chrome.runtime.lastError;
+        });
+      } else if (isOn && tab.url.startsWith("chrome://new-tab-page")) {
+        chrome.tabs.update(tab.id, { url: "chrome://newtab" }, () => {
+          void chrome.runtime.lastError;
+        });
+      }
+    });
+  }
+
+  async function init() {
+    config = await window.AuraStorage.loadConfig();
+    renderPowerState(config.enabled !== false);
+
+    document.getElementById("power-toggle-btn").addEventListener("click", async () => {
+      config.enabled = config.enabled === false;
+      renderPowerState(config.enabled);
+      await window.AuraStorage.saveConfig(config);
+      syncActiveTab(config.enabled);
+    });
+
+    document.getElementById("open-settings-page-btn").addEventListener("click", () => {
+      if (typeof chrome !== "undefined" && chrome.tabs && chrome.runtime) {
+        chrome.tabs.create({ url: chrome.runtime.getURL("newtab.html#settings") });
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();

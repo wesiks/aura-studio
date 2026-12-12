@@ -1,0 +1,1031 @@
+(function () {
+  let config = null;
+  let toastTimer = null;
+  let lastSavedJson = "";
+  let gridsInitialized = false;
+  const uiState = {
+    editingTabs: false
+  };
+  const customThumbUrls = [];
+
+  function showToast(message) {
+    const el = document.getElementById("toast");
+    el.textContent = message;
+    el.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
+  }
+
+  function hexToRgb(hex) {
+    const clean = (hex || "#d8c0a8").replace("#", "");
+    const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+    const num = parseInt(full, 16);
+    if (Number.isNaN(num)) return "216, 192, 168";
+    return `${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}`;
+  }
+
+  function applyAppearance(cfg) {
+    const app = cfg.appearance;
+    document.body.classList.toggle("theme-light", app.tone === "light");
+    document.body.classList.toggle("theme-dark", app.tone !== "light");
+
+    const fontStyle = app.fontStyle || "editorial";
+    document.body.classList.toggle("font-modern", fontStyle === "modern");
+    document.body.classList.toggle("font-classic", fontStyle === "classic");
+    document.body.classList.toggle("font-editorial", fontStyle === "editorial" || fontStyle === "classic");
+
+    const density = app.density || "balanced";
+    document.body.classList.toggle("density-compact", density === "compact");
+    document.body.classList.toggle("density-balanced", density === "balanced");
+    document.body.classList.toggle("density-expanded", density === "expanded");
+
+    document.body.classList.toggle("mono-icons", app.monoIcons !== false);
+    document.body.classList.toggle("use-spotlight", app.parallax !== false);
+
+    if (app.parallax === false) {
+      document.documentElement.style.setProperty("--px", "0px");
+      document.documentElement.style.setProperty("--py", "0px");
+    }
+
+    document.documentElement.style.setProperty("--accent", app.accent);
+    document.documentElement.style.setProperty("--accent-rgb", hexToRgb(app.accent));
+    document.documentElement.style.setProperty("--glass-blur", `${app.glassBlur}px`);
+    document.documentElement.style.setProperty("--glass-opacity", (app.glassOpacity / 100).toFixed(2));
+    document.documentElement.style.setProperty("--radius", `${app.radius}px`);
+  }
+
+  async function persist() {
+    lastSavedJson = JSON.stringify(config);
+    await window.AuraStorage.saveConfig(config);
+  }
+
+  function openCommand() {
+    hideContextMenu();
+    window.AuraCommand.openPalette({
+      getConfig: () => config,
+      onClose: () => maybeHideBackdrop(),
+      onAddTab: () => openTabModal(null),
+      onToggleWidget: async (key) => {
+        config.widgets[key] = !config.widgets[key];
+        await persist();
+        await renderAll();
+      },
+      onToggleTone: async () => {
+        config.appearance.tone = config.appearance.tone === "dark" ? "light" : "dark";
+        await persist();
+        applyAppearance(config);
+        syncControlsFromConfig();
+      },
+      onToggleFont: async () => {
+        config.appearance.fontStyle = config.appearance.fontStyle === "editorial" ? "modern" : "editorial";
+        await persist();
+        applyAppearance(config);
+        syncControlsFromConfig();
+      },
+      onOpenSettings: (tab) => openDrawer(tab)
+    });
+  }
+
+  function hideContextMenu() {
+    const menu = document.getElementById("context-menu");
+    if (menu) menu.classList.add("hidden");
+  }
+
+  function showContextMenu(x, y, items) {
+    const menu = document.getElementById("context-menu");
+    menu.replaceChildren();
+
+    items.forEach((item) => {
+      if (item.divider) {
+        const div = document.createElement("div");
+        div.className = "ctx-divider";
+        menu.appendChild(div);
+        return;
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `ctx-btn${item.danger ? " danger" : ""}`;
+      const label = document.createElement("span");
+      label.textContent = item.label;
+      btn.appendChild(label);
+      if (item.hint) {
+        const hint = document.createElement("span");
+        hint.className = "cmd-item-sub";
+        hint.textContent = item.hint;
+        btn.appendChild(hint);
+      }
+      btn.addEventListener("click", () => {
+        hideContextMenu();
+        item.action();
+      });
+      menu.appendChild(btn);
+    });
+
+    menu.classList.remove("hidden");
+    const rect = menu.getBoundingClientRect();
+    const clampedX = Math.min(x, window.innerWidth - rect.width - 12);
+    const clampedY = Math.min(y, window.innerHeight - rect.height - 12);
+    menu.style.left = `${Math.max(12, clampedX)}px`;
+    menu.style.top = `${Math.max(12, clampedY)}px`;
+  }
+
+  function renderTabsSection() {
+    window.AuraWidgets.renderTabs(document.getElementById("widget-tabs"), config, uiState, {
+      onAddTab: () => openTabModal(null),
+      onEditTab: (tab) => openTabModal(tab),
+      onReorderTabs: async (fromId, toId) => {
+        const fromIdx = config.tabs.findIndex((t) => t.id === fromId);
+        const toIdx = config.tabs.findIndex((t) => t.id === toId);
+        if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+        const [moved] = config.tabs.splice(fromIdx, 1);
+        config.tabs.splice(toIdx, 0, moved);
+        await persist();
+        renderTabsSection();
+      },
+      onContextMenuTab: (e, tab) => {
+        showContextMenu(e.clientX, e.clientY, [
+          {
+            label: "Открыть в новой вкладке",
+            action: () => window.open(window.AuraWidgets.normalizeUrl(tab.url), "_blank", "noopener")
+          },
+          {
+            label: "Редактировать карточку",
+            action: () => openTabModal(tab)
+          },
+          {
+            label: "Копировать ссылку",
+            action: async () => {
+              try {
+                await navigator.clipboard.writeText(window.AuraWidgets.normalizeUrl(tab.url));
+                showToast("Ссылка скопирована");
+              } catch {
+                showToast("Не удалось скопировать");
+              }
+            }
+          },
+          { divider: true },
+          {
+            label: "Удалить",
+            danger: true,
+            action: async () => {
+              config.tabs = config.tabs.filter((t) => t.id !== tab.id);
+              await persist();
+              renderTabsSection();
+              showToast("Вкладка удалена");
+            }
+          }
+        ]);
+      }
+    });
+  }
+
+  function redirectToStandardNewTab() {
+    if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.getCurrent) {
+      chrome.tabs.getCurrent((tab) => {
+        if (tab && tab.id) {
+          chrome.tabs.update(tab.id, { url: "chrome://new-tab-page" }, () => {
+            if (chrome.runtime.lastError) {
+              document.getElementById("disabled-screen").classList.remove("hidden");
+            }
+          });
+        } else {
+          document.getElementById("disabled-screen").classList.remove("hidden");
+        }
+      });
+    } else {
+      document.getElementById("disabled-screen").classList.remove("hidden");
+    }
+  }
+
+  async function renderAll() {
+    const isEnabled = config.enabled !== false;
+    document.body.classList.toggle("aura-disabled", !isEnabled);
+
+    if (!isEnabled) {
+      if (window.AuraWallpapers && window.AuraWallpapers.stopAllMedia) {
+        window.AuraWallpapers.stopAllMedia();
+      }
+      window.AuraWidgets.closeWeatherPopover();
+      document.getElementById("floating-weather").classList.add("hidden");
+      redirectToStandardNewTab();
+      return;
+    }
+
+    document.getElementById("disabled-screen").classList.add("hidden");
+    applyAppearance(config);
+    await window.AuraWallpapers.applyWallpaper(config);
+    if (!gridsInitialized) {
+      gridsInitialized = true;
+      await renderAllWallpaperGrids();
+    }
+
+    window.AuraWidgets.renderClock(document.getElementById("widget-clock"), config);
+
+    const handleEngineChange = async (engine) => {
+      config.search.engine = engine;
+      const selEl = document.getElementById("select-search-engine");
+      selEl.value = engine;
+      if (window.AuraUI) window.AuraUI.syncEnhancedSelect(selEl);
+      await persist();
+      window.AuraWidgets.renderSearch(
+        document.getElementById("widget-search"),
+        config,
+        handleEngineChange,
+        openCommand
+      );
+    };
+    window.AuraWidgets.renderSearch(
+      document.getElementById("widget-search"),
+      config,
+      handleEngineChange,
+      openCommand
+    );
+
+    renderTabsSection();
+    syncControlsFromConfig();
+
+    await window.AuraWidgets.updateWeather(config, async (currentData) => {
+      config.weather.cachedData = currentData;
+      config.weather.cachedAt = Date.now();
+      await persist();
+    });
+  }
+
+  function syncControlsFromConfig() {
+    document.getElementById("toggle-clock").checked = config.widgets.clock;
+    document.getElementById("toggle-search").checked = config.widgets.search;
+    document.getElementById("toggle-tabs").checked = config.widgets.tabs;
+    document.getElementById("toggle-weather").checked = config.widgets.weather;
+
+    document.getElementById("select-greeting-mode").value = config.clock.greetingMode || "time";
+    document.getElementById("input-user-name").value = config.clock.userName || "";
+    document.getElementById("input-custom-greeting").value = config.clock.customGreeting || "";
+    document.getElementById("toggle-hero-big-clock").checked = Boolean(config.clock.showBigClock);
+    document.getElementById("toggle-24h").checked = config.clock.use24h;
+
+    document.getElementById("select-search-engine").value = config.search.engine;
+    document.getElementById("toggle-search-switcher").checked = config.search.showEngineSwitcher;
+
+    document.getElementById("current-weather-city-label").textContent =
+      `Текущий город: ${config.weather.city || "Москва"}`;
+
+    document.getElementById("range-bg-blur").value = config.wallpaper.blur;
+    document.getElementById("val-bg-blur").textContent = `${config.wallpaper.blur}px`;
+    document.getElementById("range-bg-dim").value = config.wallpaper.dim;
+    document.getElementById("val-bg-dim").textContent = `${config.wallpaper.dim}%`;
+    document.getElementById("range-bg-grain").value = config.wallpaper.grain;
+    document.getElementById("val-bg-grain").textContent = `${config.wallpaper.grain}%`;
+
+    document.getElementById("range-glass-blur").value = config.appearance.glassBlur;
+    document.getElementById("val-glass-blur").textContent = `${config.appearance.glassBlur}px`;
+    document.getElementById("range-glass-opacity").value = config.appearance.glassOpacity;
+    document.getElementById("val-glass-opacity").textContent = `${config.appearance.glassOpacity}%`;
+    document.getElementById("range-radius").value = config.appearance.radius;
+    document.getElementById("val-radius").textContent = `${config.appearance.radius}px`;
+
+    document.getElementById("select-icon-style").value = config.appearance.monoIcons !== false ? "mono" : "color";
+    document.getElementById("toggle-parallax").checked = config.appearance.parallax !== false;
+
+    document.querySelectorAll("#font-style-control .seg3-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.font === (config.appearance.fontStyle || "editorial"));
+    });
+    document.querySelectorAll("#density-control .seg3-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.density === (config.appearance.density || "balanced"));
+    });
+    document.querySelectorAll("#glass-tone-control .seg3-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tone === config.appearance.tone);
+    });
+    document.querySelectorAll("#accent-swatches .swatch").forEach((sw) => {
+      sw.style.background = sw.dataset.color;
+      sw.classList.toggle("active", sw.dataset.color.toLowerCase() === (config.appearance.accent || "").toLowerCase());
+    });
+    if (window.AuraUI) {
+      ["select-greeting-mode", "select-search-engine", "select-icon-style"].forEach((id) => {
+        window.AuraUI.syncEnhancedSelect(document.getElementById(id));
+      });
+    }
+  }
+
+  function renderBuiltinWallpapersGrid() {
+    const grid = document.getElementById("builtin-wallpapers-grid");
+    grid.replaceChildren();
+
+    window.AuraWallpapers.BUILTIN_WALLPAPERS.forEach((wp) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      const isActive = config.wallpaper.type === "builtin" && config.wallpaper.id === wp.id;
+      card.className = `backdrop-thumb${isActive ? " active" : ""}`;
+      if (wp.image) {
+        card.style.backgroundImage = `url("${wp.image}")`;
+      } else {
+        card.style.background = wp.css;
+      }
+
+      if (isActive) {
+        const check = document.createElement("span");
+        check.className = "backdrop-check";
+        check.textContent = "✓";
+        card.appendChild(check);
+      }
+
+      const label = document.createElement("span");
+      label.className = "backdrop-thumb-label";
+      label.textContent = wp.name;
+
+      card.appendChild(label);
+      card.addEventListener("click", async () => {
+        config.wallpaper.type = "builtin";
+        config.wallpaper.id = wp.id;
+        await persist();
+        await window.AuraWallpapers.applyWallpaper(config);
+        await renderAllWallpaperGrids();
+      });
+
+      grid.appendChild(card);
+    });
+  }
+
+  function renderLiveWallpapersGrid() {
+    const grid = document.getElementById("builtin-live-grid");
+    if (!grid) return;
+    grid.replaceChildren();
+
+    (window.AuraWallpapers.LIVE_WALLPAPERS || []).forEach((wp) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      const isActive = config.wallpaper.type === "live" && config.wallpaper.id === wp.id;
+      card.className = `backdrop-thumb backdrop-thumb-live${isActive ? " active" : ""}`;
+      card.style.background = wp.previewCss;
+
+      if (isActive) {
+        const check = document.createElement("span");
+        check.className = "backdrop-check";
+        check.textContent = "✓";
+        card.appendChild(check);
+      } else {
+        const dot = document.createElement("span");
+        dot.className = "live-badge-dot";
+        card.appendChild(dot);
+      }
+
+      const label = document.createElement("span");
+      label.className = "backdrop-thumb-label";
+      label.textContent = wp.name;
+
+      card.appendChild(label);
+      card.addEventListener("click", async () => {
+        config.wallpaper.type = "live";
+        config.wallpaper.id = wp.id;
+        await persist();
+        await window.AuraWallpapers.applyWallpaper(config);
+        await renderAllWallpaperGrids();
+      });
+
+      grid.appendChild(card);
+    });
+  }
+
+  async function renderAllWallpaperGrids() {
+    renderBuiltinWallpapersGrid();
+    renderLiveWallpapersGrid();
+    await renderCustomWallpapersGrid();
+  }
+
+  let customGridSeq = 0;
+
+  async function renderCustomWallpapersGrid() {
+    const mySeq = ++customGridSeq;
+    const grid = document.getElementById("custom-wallpapers-grid");
+
+    const items = await window.AuraStorage.listCustomWallpapers();
+    if (mySeq !== customGridSeq) return;
+
+    while (customThumbUrls.length) {
+      URL.revokeObjectURL(customThumbUrls.pop());
+    }
+    grid.replaceChildren();
+    grid.classList.toggle("hidden", items.length === 0);
+    if (!items.length) return;
+
+    items.forEach((item) => {
+      const isVideo = item.kind === "video" || (item.blob && item.blob.type && item.blob.type.startsWith("video/"));
+      const thumbUrl = isVideo ? "" : URL.createObjectURL(item.blob);
+      if (thumbUrl) customThumbUrls.push(thumbUrl);
+
+      const card = document.createElement("div");
+      const isActive = config.wallpaper.type === "custom" && config.wallpaper.id === item.id;
+      card.className = `backdrop-thumb${isActive ? " active" : ""}`;
+      if (isVideo) {
+        card.style.background = "linear-gradient(145deg, #1b1917 0%, #2d2722 100%)";
+      } else {
+        card.style.backgroundImage = `url("${thumbUrl}")`;
+      }
+
+      if (isActive) {
+        const check = document.createElement("span");
+        check.className = "backdrop-check";
+        check.textContent = "✓";
+        card.appendChild(check);
+      }
+
+      const label = document.createElement("span");
+      label.className = "backdrop-thumb-label";
+      label.textContent = item.name || "Мои обои";
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "wallpaper-delete-btn";
+      delBtn.textContent = "✕";
+      delBtn.title = "Удалить обои";
+      delBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await window.AuraStorage.deleteCustomWallpaper(item.id);
+        if (config.wallpaper.type === "custom" && config.wallpaper.id === item.id) {
+          config.wallpaper.type = "builtin";
+          config.wallpaper.id = "travertine-courtyard";
+          await persist();
+          await window.AuraWallpapers.applyWallpaper(config);
+        }
+        renderBuiltinWallpapersGrid();
+        renderLiveWallpapersGrid();
+        await renderCustomWallpapersGrid();
+      });
+
+      card.addEventListener("click", async () => {
+        config.wallpaper.type = "custom";
+        config.wallpaper.id = item.id;
+        await persist();
+        await window.AuraWallpapers.applyWallpaper(config);
+        await renderAllWallpaperGrids();
+      });
+
+      card.append(label, delBtn);
+      grid.appendChild(card);
+    });
+  }
+
+  function openDrawer(tabName) {
+    hideContextMenu();
+    document.getElementById("backdrop").classList.remove("hidden");
+    document.getElementById("settings-drawer").classList.remove("hidden");
+    if (tabName) switchDrawerTab(tabName);
+  }
+
+  function closeDrawer() {
+    document.getElementById("settings-drawer").classList.add("hidden");
+    maybeHideBackdrop();
+  }
+
+  function maybeHideBackdrop() {
+    const drawerHidden = document.getElementById("settings-drawer").classList.contains("hidden");
+    const tabHidden = document.getElementById("tab-modal").classList.contains("hidden");
+    const cmdHidden = document.getElementById("cmd-palette").classList.contains("hidden");
+    if (drawerHidden && tabHidden && cmdHidden) {
+      document.getElementById("backdrop").classList.add("hidden");
+    }
+  }
+
+  function switchDrawerTab(tabName) {
+    document.querySelectorAll(".drawer-tab").forEach((t) => {
+      t.classList.toggle("active", t.dataset.tab === tabName);
+    });
+    document.querySelectorAll(".drawer-pane").forEach((p) => {
+      p.classList.toggle("active", p.dataset.pane === tabName);
+    });
+  }
+
+  function setTabModalColor(hex) {
+    const clean = hex || "#27272a";
+    document.getElementById("tab-input-color").value = clean;
+    document.getElementById("tab-color-dot").style.background = clean;
+    document.getElementById("tab-color-hex").textContent = clean;
+  }
+
+  function openTabModal(tab) {
+    hideContextMenu();
+    const modal = document.getElementById("tab-modal");
+    const titleEl = document.getElementById("tab-modal-title");
+    const delBtn = document.getElementById("btn-delete-tab");
+
+    document.getElementById("tab-edit-id").value = tab ? tab.id : "";
+    document.getElementById("tab-input-url").value = tab ? tab.url : "";
+    document.getElementById("tab-input-title").value = tab ? tab.title : "";
+    document.getElementById("tab-input-badge").value = tab ? (tab.badge || "") : "";
+    setTabModalColor(tab ? (tab.color || "#27272a") : "#27272a");
+    document.getElementById("tab-input-use-favicon").checked = tab ? tab.useFavicon !== false : true;
+
+    titleEl.textContent = tab ? "Редактировать вкладку" : "Новая вкладка";
+    delBtn.classList.toggle("hidden", !tab);
+
+    document.getElementById("backdrop").classList.remove("hidden");
+    modal.classList.remove("hidden");
+    document.getElementById("tab-input-url").focus();
+  }
+
+  function closeTabModal() {
+    if (window.AuraUI) window.AuraUI.closeColorPicker();
+    document.getElementById("tab-modal").classList.add("hidden");
+    maybeHideBackdrop();
+  }
+
+  function bindEvents() {
+    document.getElementById("btn-reenable-aura").addEventListener("click", async () => {
+      config.enabled = true;
+      await persist();
+      await renderAll();
+    });
+
+    document.getElementById("corner-settings-btn").addEventListener("click", () => openDrawer("appearance"));
+    document.getElementById("close-settings-btn").addEventListener("click", closeDrawer);
+    document.getElementById("btn-done-drawer").addEventListener("click", closeDrawer);
+    document.getElementById("corner-add-btn").addEventListener("click", () => openTabModal(null));
+
+    document.getElementById("floating-weather").addEventListener("click", () => {
+      window.AuraWidgets.openWeatherPopover(config, {
+        onRefresh: async () => {
+          await window.AuraWidgets.updateWeather(config, async (bundle) => {
+            config.weather.cachedData = bundle;
+            config.weather.cachedAt = Date.now();
+            await persist();
+          }, true);
+        },
+        onSelectCity: async (loc) => {
+          config.weather.city = loc.name;
+          config.weather.latitude = loc.latitude;
+          config.weather.longitude = loc.longitude;
+          config.weather.cachedAt = 0;
+          config.weather.cachedData = null;
+          await persist();
+          await renderAll();
+          showToast(`Погода: ${loc.name}`);
+        }
+      });
+    });
+
+    const editToggleBtn = document.getElementById("edit-tabs-toggle");
+    editToggleBtn.addEventListener("click", () => {
+      uiState.editingTabs = !uiState.editingTabs;
+      document.body.classList.toggle("editing-tabs", uiState.editingTabs);
+      editToggleBtn.classList.toggle("active", uiState.editingTabs);
+      renderTabsSection();
+    });
+
+    document.getElementById("backdrop").addEventListener("click", () => {
+      closeDrawer();
+      closeTabModal();
+      window.AuraCommand.closePalette();
+    });
+
+    document.addEventListener("mousemove", (e) => {
+      if (config && config.appearance.parallax !== false) {
+        const dx = (e.clientX / window.innerWidth - 0.5) * -10;
+        const dy = (e.clientY / window.innerHeight - 0.5) * -10;
+        document.documentElement.style.setProperty("--px", `${dx.toFixed(1)}px`);
+        document.documentElement.style.setProperty("--py", `${dy.toFixed(1)}px`);
+
+        const card = e.target.closest(".tab-tile");
+        if (card) {
+          const rect = card.getBoundingClientRect();
+          card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+          card.style.setProperty("--my", `${e.clientY - rect.top}px`);
+        }
+      }
+    });
+
+    document.addEventListener("contextmenu", (e) => {
+      if (e.target.closest("input, textarea, select, .settings-drawer, .modal, .cmd-palette")) return;
+      e.preventDefault();
+      showContextMenu(e.clientX, e.clientY, [
+        { label: "Палитра команд", hint: "Ctrl+K", action: openCommand },
+        { label: "Добавить карточку сайта", action: () => openTabModal(null) },
+        {
+          label: uiState.editingTabs ? "Завершить правку вкладок" : "Редактировать вкладки",
+          action: () => editToggleBtn.click()
+        },
+        { divider: true },
+        { label: "Фон и обои", action: () => openDrawer("appearance") },
+        { label: "Модули и макет", action: () => openDrawer("modules") }
+      ]);
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#context-menu")) hideContextMenu();
+    });
+
+    document.querySelectorAll(".drawer-tab").forEach((btn) => {
+      btn.addEventListener("click", () => switchDrawerTab(btn.dataset.tab));
+    });
+
+    const widgetToggleMap = {
+      "toggle-clock": "clock",
+      "toggle-search": "search",
+      "toggle-tabs": "tabs",
+      "toggle-weather": "weather"
+    };
+    Object.entries(widgetToggleMap).forEach(([elId, key]) => {
+      document.getElementById(elId).addEventListener("change", async (e) => {
+        config.widgets[key] = e.target.checked;
+        await persist();
+        await renderAll();
+      });
+    });
+
+    document.getElementById("select-greeting-mode").addEventListener("change", async (e) => {
+      config.clock.greetingMode = e.target.value;
+      await persist();
+      window.AuraWidgets.renderClock(document.getElementById("widget-clock"), config);
+    });
+    document.getElementById("input-user-name").addEventListener("input", async (e) => {
+      config.clock.userName = e.target.value;
+      await persist();
+      window.AuraWidgets.renderClock(document.getElementById("widget-clock"), config);
+    });
+    document.getElementById("input-custom-greeting").addEventListener("input", async (e) => {
+      config.clock.customGreeting = e.target.value;
+      config.clock.greetingMode = "custom";
+      document.getElementById("select-greeting-mode").value = "custom";
+      if (window.AuraUI) window.AuraUI.syncEnhancedSelect(document.getElementById("select-greeting-mode"));
+      await persist();
+      window.AuraWidgets.renderClock(document.getElementById("widget-clock"), config);
+    });
+    document.getElementById("toggle-hero-big-clock").addEventListener("change", async (e) => {
+      config.clock.showBigClock = e.target.checked;
+      await persist();
+      window.AuraWidgets.renderClock(document.getElementById("widget-clock"), config);
+    });
+    document.getElementById("toggle-24h").addEventListener("change", async (e) => {
+      config.clock.use24h = e.target.checked;
+      await persist();
+      window.AuraWidgets.renderClock(document.getElementById("widget-clock"), config);
+    });
+
+    document.getElementById("select-search-engine").addEventListener("change", async (e) => {
+      config.search.engine = e.target.value;
+      await persist();
+      await renderAll();
+    });
+    document.getElementById("toggle-search-switcher").addEventListener("change", async (e) => {
+      config.search.showEngineSwitcher = e.target.checked;
+      await persist();
+      await renderAll();
+    });
+
+    document.getElementById("select-icon-style").addEventListener("change", async (e) => {
+      config.appearance.monoIcons = e.target.value === "mono";
+      await persist();
+      applyAppearance(config);
+    });
+    document.getElementById("toggle-parallax").addEventListener("change", async (e) => {
+      config.appearance.parallax = e.target.checked;
+      await persist();
+      applyAppearance(config);
+    });
+
+    async function searchCity() {
+      const q = document.getElementById("input-weather-city").value.trim();
+      if (!q) return;
+      const resultsEl = document.getElementById("weather-city-results");
+      resultsEl.classList.remove("hidden");
+      resultsEl.textContent = "Поиск города...";
+      try {
+        const res = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=ru&format=json`
+        );
+        const data = await res.json();
+        resultsEl.replaceChildren();
+        if (!data.results || !data.results.length) {
+          resultsEl.textContent = "Город не найден.";
+          return;
+        }
+        data.results.forEach((loc) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "city-option-btn";
+          btn.textContent = [loc.name, loc.admin1, loc.country].filter(Boolean).join(", ");
+          btn.addEventListener("click", async () => {
+            config.weather.city = loc.name;
+            config.weather.latitude = loc.latitude;
+            config.weather.longitude = loc.longitude;
+            config.weather.cachedAt = 0;
+            config.weather.cachedData = null;
+            resultsEl.classList.add("hidden");
+            await persist();
+            await renderAll();
+            showToast(`Погода обновлена: ${loc.name}`);
+          });
+          resultsEl.appendChild(btn);
+        });
+      } catch {
+        resultsEl.textContent = "Ошибка поиска города.";
+      }
+    }
+
+    document.getElementById("btn-find-city").addEventListener("click", searchCity);
+    document.getElementById("input-weather-city").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        searchCity();
+      }
+    });
+
+    document.getElementById("input-wallpaper-file").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const isVideo = file.type && file.type.startsWith("video/");
+      const id = `wp-${Date.now()}`;
+      await window.AuraStorage.saveCustomWallpaper({
+        id,
+        kind: isVideo ? "video" : "image",
+        name: (isVideo ? "▶ " : "") + file.name.replace(/\.[^/.]+$/, "").slice(0, 12),
+        blob: file
+      });
+      config.wallpaper.type = "custom";
+      config.wallpaper.id = id;
+      await persist();
+      await window.AuraWallpapers.applyWallpaper(config);
+      await renderAllWallpaperGrids();
+      e.target.value = "";
+      showToast(isVideo ? "Видео-обои загружены" : "Обои загружены");
+    });
+
+    document.getElementById("btn-clear-custom-wallpapers").addEventListener("click", async () => {
+      await window.AuraStorage.clearCustomWallpapers();
+      if (config.wallpaper.type === "custom") {
+        config.wallpaper.type = "builtin";
+        config.wallpaper.id = "travertine-courtyard";
+        await persist();
+        await window.AuraWallpapers.applyWallpaper(config);
+      }
+      await renderAllWallpaperGrids();
+      showToast("Свои обои удалены");
+    });
+
+    document.getElementById("btn-apply-wallpaper-url").addEventListener("click", async () => {
+      const rawUrl = document.getElementById("input-wallpaper-url").value.trim();
+      const url = window.AuraStorage.safeHttpUrl(rawUrl, "");
+      if (!url) {
+        showToast("Введите корректную ссылку http:// или https://");
+        return;
+      }
+      config.wallpaper.type = "url";
+      config.wallpaper.url = url;
+      await persist();
+      await window.AuraWallpapers.applyWallpaper(config);
+      await renderAllWallpaperGrids();
+      showToast("Фон по ссылке применён");
+    });
+
+    function bindSlider(id, valId, suffix, setter, onLive) {
+      const el = document.getElementById(id);
+      el.addEventListener("input", () => {
+        const val = Number(el.value);
+        setter(val);
+        document.getElementById(valId).textContent = `${val}${suffix}`;
+        onLive();
+      });
+      el.addEventListener("change", () => persist());
+    }
+
+    bindSlider("range-bg-blur", "val-bg-blur", "px",
+      (v) => { config.wallpaper.blur = v; },
+      () => document.documentElement.style.setProperty("--bg-blur", `${config.wallpaper.blur}px`)
+    );
+    bindSlider("range-bg-dim", "val-bg-dim", "%",
+      (v) => { config.wallpaper.dim = v; },
+      () => document.documentElement.style.setProperty("--bg-dim", (config.wallpaper.dim / 100).toFixed(2))
+    );
+    bindSlider("range-bg-grain", "val-bg-grain", "%",
+      (v) => { config.wallpaper.grain = v; },
+      () => document.documentElement.style.setProperty("--bg-grain", (config.wallpaper.grain / 100).toFixed(2))
+    );
+
+    bindSlider("range-glass-blur", "val-glass-blur", "px",
+      (v) => { config.appearance.glassBlur = v; },
+      () => applyAppearance(config)
+    );
+    bindSlider("range-glass-opacity", "val-glass-opacity", "%",
+      (v) => { config.appearance.glassOpacity = v; },
+      () => applyAppearance(config)
+    );
+    bindSlider("range-radius", "val-radius", "px",
+      (v) => { config.appearance.radius = v; },
+      () => applyAppearance(config)
+    );
+
+    document.querySelectorAll("#font-style-control .seg3-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        config.appearance.fontStyle = btn.dataset.font;
+        await persist();
+        applyAppearance(config);
+        syncControlsFromConfig();
+      });
+    });
+
+    document.querySelectorAll("#density-control .seg3-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        config.appearance.density = btn.dataset.density;
+        await persist();
+        applyAppearance(config);
+        syncControlsFromConfig();
+      });
+    });
+
+    document.querySelectorAll("#glass-tone-control .seg3-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        config.appearance.tone = btn.dataset.tone;
+        await persist();
+        applyAppearance(config);
+        syncControlsFromConfig();
+      });
+    });
+
+    document.querySelectorAll("#accent-swatches .swatch").forEach((sw) => {
+      sw.addEventListener("click", async () => {
+        config.appearance.accent = sw.dataset.color;
+        await persist();
+        applyAppearance(config);
+        syncControlsFromConfig();
+      });
+    });
+
+    const accentCustomBtn = document.getElementById("accent-custom-trigger");
+    accentCustomBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      window.AuraUI.openColorPicker({
+        anchorEl: accentCustomBtn,
+        initialColor: config.appearance.accent || "#d8c0a8",
+        onInput: (hex) => {
+          config.appearance.accent = hex;
+          applyAppearance(config);
+          syncControlsFromConfig();
+        },
+        onChange: () => persist()
+      });
+    });
+
+    const tabColorBtn = document.getElementById("tab-color-trigger");
+    tabColorBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      window.AuraUI.openColorPicker({
+        anchorEl: tabColorBtn,
+        initialColor: document.getElementById("tab-input-color").value || "#27272a",
+        onInput: (hex) => setTabModalColor(hex),
+        onChange: (hex) => setTabModalColor(hex)
+      });
+    });
+
+    document.getElementById("btn-export-config").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(config, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "aura-studio-settings.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Настройки экспортированы");
+    });
+
+    document.getElementById("input-import-config").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        config = window.AuraStorage.deepMerge(window.AuraStorage.DEFAULT_CONFIG, parsed);
+        await persist();
+        await renderAll();
+        await renderAllWallpaperGrids();
+        showToast("Настройки импортированы");
+      } catch {
+        showToast("Некорректный JSON-файл");
+      }
+      e.target.value = "";
+    });
+
+    document.getElementById("btn-reset-config").addEventListener("click", async () => {
+      config = structuredClone(window.AuraStorage.DEFAULT_CONFIG);
+      await persist();
+      await renderAll();
+      await renderAllWallpaperGrids();
+      showToast("Настройки сброшены");
+    });
+
+    document.getElementById("close-tab-modal").addEventListener("click", closeTabModal);
+    document.getElementById("btn-cancel-tab").addEventListener("click", closeTabModal);
+
+    document.getElementById("tab-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = document.getElementById("tab-edit-id").value;
+      const url = window.AuraWidgets.normalizeUrl(document.getElementById("tab-input-url").value);
+      const title = document.getElementById("tab-input-title").value.trim();
+      const badge = document.getElementById("tab-input-badge").value.trim();
+      const color = document.getElementById("tab-input-color").value;
+      const useFavicon = document.getElementById("tab-input-use-favicon").checked;
+
+      if (id) {
+        const idx = config.tabs.findIndex((t) => t.id === id);
+        if (idx !== -1) {
+          config.tabs[idx] = { ...config.tabs[idx], url, title, badge, color, useFavicon };
+        }
+      } else {
+        config.tabs.push({
+          id: `tab-${Date.now()}`,
+          url,
+          title,
+          badge,
+          color,
+          useFavicon
+        });
+      }
+
+      await persist();
+      closeTabModal();
+      renderTabsSection();
+      showToast(id ? "Вкладка обновлена" : "Вкладка добавлена");
+    });
+
+    document.getElementById("btn-delete-tab").addEventListener("click", async () => {
+      const id = document.getElementById("tab-edit-id").value;
+      if (!id) return;
+      config.tabs = config.tabs.filter((t) => t.id !== id);
+      await persist();
+      closeTabModal();
+      renderTabsSection();
+      showToast("Вкладка удалена");
+    });
+
+    document.addEventListener("keydown", (e) => {
+      const activeTag = document.activeElement && document.activeElement.tagName;
+      const typing = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+
+      if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") {
+        e.preventDefault();
+        if (window.AuraCommand.isOpen()) {
+          window.AuraCommand.closePalette();
+        } else {
+          openCommand();
+        }
+        return;
+      }
+
+      if (e.key === "/" && !typing && !window.AuraCommand.isOpen()) {
+        const searchInput = document.getElementById("main-search-input");
+        if (searchInput) {
+          e.preventDefault();
+          searchInput.focus();
+        }
+      } else if (e.key === "Escape") {
+        if (window.AuraUI) {
+          window.AuraUI.closeColorPicker();
+          window.AuraUI.closeSelectMenu();
+        }
+        window.AuraWidgets.closeWeatherPopover();
+        hideContextMenu();
+        closeDrawer();
+        closeTabModal();
+        window.AuraCommand.closePalette();
+      }
+    });
+
+    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener(async (changes, area) => {
+        if (area === "local" && changes[window.AuraStorage.STORAGE_KEY]) {
+          const incoming = changes[window.AuraStorage.STORAGE_KEY].newValue;
+          if (incoming && JSON.stringify(incoming) === lastSavedJson) {
+            return;
+          }
+          config = await window.AuraStorage.loadConfig();
+          await renderAll();
+        }
+      });
+    }
+  }
+
+  async function init() {
+    config = await window.AuraStorage.loadConfig();
+    if (window.AuraUI) {
+      ["select-greeting-mode", "select-search-engine", "select-icon-style"].forEach((id) => {
+        window.AuraUI.enhanceSelect(document.getElementById(id));
+      });
+    }
+    bindEvents();
+
+    const openSettingsFromHash = window.location.hash === "#settings";
+    if (openSettingsFromHash && config.enabled === false) {
+      config.enabled = true;
+      await persist();
+    } else if (config.enabled === false) {
+      document.body.classList.add("aura-disabled");
+      redirectToStandardNewTab();
+      return;
+    }
+
+    await renderAll();
+    if (openSettingsFromHash) {
+      openDrawer("appearance");
+      history.replaceState(null, "", "newtab.html");
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();

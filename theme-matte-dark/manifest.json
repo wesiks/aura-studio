@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Aura Matte Dark — Тема для верхней панели",
+  "version": "1.1.0",
+  "description": "Тёплая дымчато-матовая палитра для вкладок и адресной строки Chrome в едином стиле с Aura Studio.",
+  "icons": {
+    "128": "icon128.png"
+  },
+  "theme": {
+    "colors": {
+      "frame": [20, 19, 18],
+      "frame_inactive": [15, 14, 13],
+      "toolbar": [30, 28, 25],
+      "tab_text": [246, 244, 240],
+      "tab_background_text": [176, 171, 164],
+      "bookmark_text": [226, 222, 215],
+      "omnibox_background": [18, 17, 15],
+      "omnibox_text": [246, 244, 240],
+      "toolbar_button_icon": [220, 215, 208],
+      "ntp_background": [20, 18, 16]
+    }
+  }
+}

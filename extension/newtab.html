@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Новая вкладка</title>
+  <link rel="stylesheet" href="styles/fonts.css">
+  <link rel="stylesheet" href="styles/newtab.css">
+</head>
+<body class="theme-dark font-editorial density-balanced mono-icons no-topbar">
+  <div id="wallpaper-stage" aria-hidden="true">
+    <div id="wallpaper-gradient" class="wallpaper-layer"></div>
+    <img id="wallpaper-image" class="wallpaper-layer hidden" alt="">
+    <video id="wallpaper-video" class="wallpaper-layer hidden" autoplay loop muted playsinline></video>
+    <canvas id="wallpaper-live-canvas" class="wallpaper-layer hidden"></canvas>
+    <div id="wallpaper-blur-overlay" class="wallpaper-layer"></div>
+    <div id="wallpaper-dim-overlay" class="wallpaper-layer"></div>
+    <div id="wallpaper-grain-overlay" class="wallpaper-layer"></div>
+  </div>
+
+  <button id="floating-weather" class="floating-weather hidden" type="button" title="Открыть прогноз погоды"></button>
+  <div id="weather-popover" class="weather-popover glass-panel hidden" role="dialog" aria-label="Прогноз погоды"></div>
+
+  <div id="corner-controls" class="corner-controls">
+    <button id="edit-tabs-toggle" class="corner-icon-btn" type="button" title="Редактировать карточки">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 20h9"/>
+        <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+      </svg>
+    </button>
+    <button id="corner-add-btn" class="corner-icon-btn" type="button" title="Добавить карточку сайта">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M12 5v14M5 12h14"/>
+      </svg>
+    </button>
+    <button id="corner-settings-btn" class="corner-icon-btn" type="button" title="Настройка страницы">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>
+      </svg>
+    </button>
+  </div>
+
+  <div id="disabled-screen" class="disabled-screen hidden">
+    <div class="disabled-title">Aura Studio отключена</div>
+    <button id="btn-reenable-aura" class="drawer-reset-btn" type="button">Включить снова</button>
+  </div>
+
+  <div class="viewport-shell">
+    <main id="workspace" class="workspace">
+      <section id="widget-clock" class="hero-clock"></section>
+      <section id="widget-search" class="search-section"></section>
+      <section id="widget-tabs" class="tabs-section"></section>
+    </main>
+  </div>
+
+  <div id="backdrop" class="backdrop hidden"></div>
+
+  <div id="cmd-palette" class="cmd-palette glass-panel hidden" role="dialog" aria-modal="true" aria-label="Палитра команд">
+    <div class="cmd-input-row">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+      </svg>
+      <input type="text" id="cmd-input" class="cmd-input" placeholder="Найти открытую вкладку, закладку, сайт или команду..." autocomplete="off">
+      <span class="kbd-hint">ESC</span>
+    </div>
+    <div id="cmd-results" class="cmd-results"></div>
+    <div class="cmd-footer">
+      <span>↑↓ навигация · Enter открыть</span>
+    </div>
+  </div>
+
+  <div id="context-menu" class="context-menu glass-panel hidden" role="menu"></div>
+
+  <aside id="settings-drawer" class="settings-drawer glass-panel hidden" aria-label="Настройка страницы">
+    <div class="drawer-header">
+      <h2 class="drawer-title">Настройка страницы</h2>
+      <button id="close-settings-btn" class="drawer-close-btn" type="button" aria-label="Закрыть настройки">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <nav class="drawer-tabs" role="tablist">
+      <button class="drawer-tab active" data-tab="appearance" type="button">Внешний вид</button>
+      <button class="drawer-tab" data-tab="layout" type="button">Макет</button>
+      <button class="drawer-tab" data-tab="modules" type="button">Модули</button>
+      <button class="drawer-tab" data-tab="settings" type="button">Настройки</button>
+    </nav>
+
+    <div class="drawer-body">
+      <div class="drawer-pane active" data-pane="appearance">
+        <section class="pref-section">
+          <div class="pref-kicker">ФОН И АТМОСФЕРА</div>
+          <div class="pref-sub">Готовые сцены или ваши обои</div>
+
+          <div id="builtin-wallpapers-grid" class="backdrop-grid"></div>
+
+          <div class="pref-sub mt-6">Живые сцены</div>
+          <div id="builtin-live-grid" class="backdrop-grid backdrop-grid-4"></div>
+
+          <div class="custom-wp-bar">
+            <label class="inline-action-btn file-btn">
+              <input type="file" id="input-wallpaper-file" accept="image/*,video/mp4,video/webm" hidden>
+              <span>+ Фото / Видео</span>
+            </label>
+            <input type="url" id="input-wallpaper-url" class="inline-url-input" placeholder="Или ссылка (URL)...">
+            <button id="btn-apply-wallpaper-url" class="inline-action-btn" type="button">ОК</button>
+          </div>
+          <div id="custom-wallpapers-grid" class="backdrop-grid hidden"></div>
+
+          <div class="inline-sliders">
+            <label class="inline-slider-row">
+              <span class="slider-name">Затемнение</span>
+              <input type="range" id="range-bg-dim" min="0" max="80" step="1">
+              <span id="val-bg-dim" class="slider-val">18%</span>
+            </label>
+            <label class="inline-slider-row">
+              <span class="slider-name">Размытие</span>
+              <input type="range" id="range-bg-blur" min="0" max="40" step="1">
+              <span id="val-bg-blur" class="slider-val">0%</span>
+            </label>
+            <label class="inline-slider-row">
+              <span class="slider-name">Плёночное зерно</span>
+              <input type="range" id="range-bg-grain" min="0" max="45" step="1">
+              <span id="val-bg-grain" class="slider-val">12%</span>
+            </label>
+          </div>
+        </section>
+
+        <div class="pref-divider"></div>
+
+        <section class="pref-section">
+          <div class="pref-kicker">ТИПОГРАФИКА И АКЦЕНТЫ</div>
+
+          <div class="inline-prop-row">
+            <span class="prop-label">Шрифты</span>
+            <div class="segmented-3" id="font-style-control">
+              <button type="button" data-font="editorial" class="seg3-btn active">Serif + Sans</button>
+              <button type="button" data-font="modern" class="seg3-btn">Только Sans</button>
+              <button type="button" data-font="classic" class="seg3-btn">Классик Serif</button>
+            </div>
+          </div>
+
+          <div class="inline-prop-row">
+            <span class="prop-label">Акцентный цвет</span>
+            <div class="accent-swatches" id="accent-swatches">
+              <button type="button" class="swatch" data-color="#d8c0a8" title="Тёплый песок"></button>
+              <button type="button" class="swatch" data-color="#f2efe9" title="Слоновая кость"></button>
+              <button type="button" class="swatch" data-color="#8da38e" title="Шалфей"></button>
+              <button type="button" class="swatch" data-color="#b86f58" title="Терракота"></button>
+              <button type="button" class="swatch" data-color="#6b7f94" title="Сланцевый"></button>
+              <button type="button" id="accent-custom-trigger" class="swatch-custom" title="Свой цвет">+</button>
+            </div>
+          </div>
+
+          <div class="inline-prop-row">
+            <span class="prop-label">Приветствие</span>
+            <select id="select-greeting-mode" class="inline-select">
+              <option value="time">По времени суток</option>
+              <option value="welcome">«С возвращением»</option>
+              <option value="custom">Свой текст</option>
+              <option value="hidden">Скрыть заголовок</option>
+            </select>
+          </div>
+
+          <div id="greeting-extra-fields" class="field-row-2 mt-6">
+            <input type="text" id="input-user-name" class="glass-input" placeholder="Ваше имя">
+            <input type="text" id="input-custom-greeting" class="glass-input" placeholder="Текст приветствия">
+          </div>
+        </section>
+      </div>
+
+      <div class="drawer-pane" data-pane="layout">
+        <section class="pref-section">
+          <div class="pref-kicker">ПЛОТНОСТЬ И СЕТКА</div>
+
+          <div class="inline-prop-row">
+            <span class="prop-label">Плотность</span>
+            <div class="segmented-3" id="density-control">
+              <button type="button" data-density="compact" class="seg3-btn">Компактно</button>
+              <button type="button" data-density="balanced" class="seg3-btn active">Сбаланс.</button>
+              <button type="button" data-density="expanded" class="seg3-btn">Просторно</button>
+            </div>
+          </div>
+
+          <div class="inline-prop-row">
+            <span class="prop-label">Тон стекла</span>
+            <div class="segmented-2" id="glass-tone-control">
+              <button type="button" data-tone="dark" class="seg3-btn active">Дымчатое тёмное</button>
+              <button type="button" data-tone="light" class="seg3-btn">Светлое матовое</button>
+            </div>
+          </div>
+
+          <div class="inline-prop-row">
+            <span class="prop-label">Иконки сайтов</span>
+            <select id="select-icon-style" class="inline-select">
+              <option value="mono">Монохром (цвет при наведении)</option>
+              <option value="color">Всегда цветные</option>
+            </select>
+          </div>
+        </section>
+
+        <div class="pref-divider"></div>
+
+        <section class="pref-section">
+          <div class="pref-kicker">СТЕКЛО И ЭФФЕКТЫ</div>
+          <div class="inline-sliders">
+            <label class="inline-slider-row">
+              <span class="slider-name">Размытие стекла</span>
+              <input type="range" id="range-glass-blur" min="0" max="36" step="1">
+              <span id="val-glass-blur" class="slider-val">22px</span>
+            </label>
+            <label class="inline-slider-row">
+              <span class="slider-name">Плотность дымки</span>
+              <input type="range" id="range-glass-opacity" min="8" max="80" step="1">
+              <span id="val-glass-opacity" class="slider-val">46%</span>
+            </label>
+            <label class="inline-slider-row">
+              <span class="slider-name">Скругление углов</span>
+              <input type="range" id="range-radius" min="4" max="28" step="1">
+              <span id="val-radius" class="slider-val">14px</span>
+            </label>
+          </div>
+
+          <div class="compact-switch-list mt-10">
+            <label class="compact-switch-row">
+              <span>Параллакс и блик за курсором</span>
+              <input type="checkbox" id="toggle-parallax" class="switch">
+            </label>
+            <label class="compact-switch-row">
+              <span>Крупные часы в центре</span>
+              <input type="checkbox" id="toggle-hero-big-clock" class="switch">
+            </label>
+            <label class="compact-switch-row">
+              <span>24-часовой формат времени</span>
+              <input type="checkbox" id="toggle-24h" class="switch">
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <div class="drawer-pane" data-pane="modules">
+        <section class="pref-section">
+          <div class="pref-kicker">МОДУЛИ ЭКРАНА</div>
+          <div class="compact-switch-list">
+            <label class="compact-switch-row">
+              <span>Поиск и палитра команд (Ctrl+K)</span>
+              <input type="checkbox" id="toggle-search" class="switch">
+            </label>
+            <label class="compact-switch-row">
+              <span>Карточки сайтов в центре</span>
+              <input type="checkbox" id="toggle-tabs" class="switch">
+            </label>
+            <label class="compact-switch-row">
+              <span>Заголовок и дата в центре</span>
+              <input type="checkbox" id="toggle-clock" class="switch">
+            </label>
+            <label class="compact-switch-row">
+              <span>Погода в углу экрана</span>
+              <input type="checkbox" id="toggle-weather" class="switch">
+            </label>
+          </div>
+        </section>
+
+        <div class="pref-divider"></div>
+
+        <section class="pref-section">
+          <div class="pref-kicker">ПОИСК И ПОИСКОВИК</div>
+          <div class="inline-prop-row">
+            <span class="prop-label">По умолчанию</span>
+            <select id="select-search-engine" class="inline-select">
+              <option value="google">Google</option>
+              <option value="yandex">Яндекс</option>
+              <option value="duckduckgo">DuckDuckGo</option>
+              <option value="bing">Bing</option>
+              <option value="youtube">YouTube</option>
+            </select>
+          </div>
+          <div class="compact-switch-list mt-8">
+            <label class="compact-switch-row">
+              <span>Переключатель поисковика в строке</span>
+              <input type="checkbox" id="toggle-search-switcher" class="switch">
+            </label>
+          </div>
+        </section>
+
+        <div class="pref-divider"></div>
+
+        <section class="pref-section">
+          <div class="pref-kicker">ГОРОД ДЛЯ ПОГОДЫ</div>
+          <div class="city-search-row">
+            <input type="text" id="input-weather-city" class="glass-input" placeholder="Введите город: Москва">
+            <button id="btn-find-city" class="inline-action-btn" type="button">Найти</button>
+          </div>
+          <div id="weather-city-results" class="city-results hidden"></div>
+          <p id="current-weather-city-label" class="hint-text"></p>
+        </section>
+      </div>
+
+      <div class="drawer-pane" data-pane="settings">
+        <section class="pref-section">
+          <div class="pref-kicker">РЕЗЕРВНАЯ КОПИЯ</div>
+          <div class="backup-actions">
+            <button id="btn-export-config" class="inline-action-btn" type="button">Экспорт JSON</button>
+            <label class="inline-action-btn file-btn">
+              <input type="file" id="input-import-config" accept="application/json" hidden>
+              <span>Импорт JSON</span>
+            </label>
+            <button id="btn-clear-custom-wallpapers" class="inline-action-btn" type="button">Очистить свои обои</button>
+          </div>
+        </section>
+
+        <div class="pref-divider"></div>
+
+        <section class="pref-section">
+          <div class="pref-kicker">ГОРЯЧИЕ КЛАВИШИ</div>
+          <div class="shortcuts-list">
+            <div class="shortcut-row"><span>Палитра команд (вкладки и закладки)</span><span class="kbd-hint">Ctrl + K</span></div>
+            <div class="shortcut-row"><span>Быстрый фокус в поиск</span><span class="kbd-hint">/</span></div>
+            <div class="shortcut-row"><span>Меню действий (по фону или карточке)</span><span class="kbd-hint">ПКМ</span></div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div class="drawer-footer">
+      <button id="btn-reset-config" class="drawer-reset-btn" type="button">Сбросить</button>
+      <button id="btn-done-drawer" class="drawer-done-btn" type="button">Готово</button>
+    </div>
+  </aside>
+
+  <div id="tab-modal" class="modal glass-panel hidden" role="dialog" aria-modal="true" aria-labelledby="tab-modal-title">
+    <div class="modal-header">
+      <h3 id="tab-modal-title" class="modal-title">Новая вкладка</h3>
+      <button id="close-tab-modal" class="drawer-close-btn" type="button" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+    <form id="tab-form" class="modal-body">
+      <input type="hidden" id="tab-edit-id">
+      <label class="field-label">
+        <span>Адрес сайта (URL)</span>
+        <input type="text" id="tab-input-url" class="glass-input" placeholder="https://github.com" required>
+      </label>
+      <div class="field-row-2">
+        <label class="field-label">
+          <span>Название</span>
+          <input type="text" id="tab-input-title" class="glass-input" placeholder="GitHub" required>
+        </label>
+        <label class="field-label">
+          <span>Символ / эмодзи (опц.)</span>
+          <input type="text" id="tab-input-badge" class="glass-input" maxlength="4" placeholder="Авто">
+        </label>
+      </div>
+      <div class="field-row-2 align-center">
+        <div class="field-label">
+          <span>Цвет иконки (без фото)</span>
+          <button type="button" id="tab-color-trigger" class="color-trigger-btn">
+            <span id="tab-color-dot" class="color-trigger-dot"></span>
+            <span id="tab-color-hex" class="color-trigger-hex">#27272a</span>
+          </button>
+          <input type="hidden" id="tab-input-color" value="#27272a">
+        </div>
+        <label class="compact-switch-row align-end">
+          <span>Брать иконку сайта</span>
+          <input type="checkbox" id="tab-input-use-favicon" class="switch" checked>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-delete-tab" class="danger-btn hidden">Удалить</button>
+        <div class="modal-footer-right">
+          <button type="button" id="btn-cancel-tab" class="drawer-reset-btn">Отмена</button>
+          <button type="submit" class="drawer-done-btn">Сохранить</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="scripts/storage.js"></script>
+  <script src="scripts/wallpapers.js"></script>
+  <script src="scripts/ui-controls.js"></script>
+  <script src="scripts/command.js"></script>
+  <script src="scripts/widgets.js"></script>
+  <script src="scripts/newtab.js"></script>
+</body>
+</html>
