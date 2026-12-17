@@ -40,9 +40,26 @@
     });
   }
 
+  function renderUpdateNotice(cfg) {
+    const btn = document.getElementById("popup-update-btn");
+    if (!btn) return;
+    const currentVersion =
+      typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest
+        ? (chrome.runtime.getManifest().version || "1.3.2")
+        : "1.3.2";
+    const latest = cfg.updates && cfg.updates.latestVersion ? cfg.updates.latestVersion : "";
+    if (latest && window.AuraStorage.compareSemver(latest, currentVersion) > 0) {
+      btn.textContent = `Доступна v${latest} · Обновить`;
+      btn.classList.remove("hidden");
+    } else {
+      btn.classList.add("hidden");
+    }
+  }
+
   async function init() {
     config = await window.AuraStorage.loadConfig();
     renderPowerState(config.enabled !== false);
+    renderUpdateNotice(config);
 
     document.getElementById("power-toggle-btn").addEventListener("click", async () => {
       config.enabled = config.enabled === false;
@@ -56,6 +73,15 @@
         chrome.tabs.create({ url: chrome.runtime.getURL("newtab.html#settings") });
       }
     });
+
+    const updateBtn = document.getElementById("popup-update-btn");
+    if (updateBtn) {
+      updateBtn.addEventListener("click", () => {
+        if (typeof chrome !== "undefined" && chrome.tabs && chrome.runtime) {
+          chrome.tabs.create({ url: chrome.runtime.getURL("newtab.html#updates") });
+        }
+      });
+    }
   }
 
   document.addEventListener("DOMContentLoaded", init);

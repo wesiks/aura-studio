@@ -24,6 +24,96 @@
   const MAX_IMAGE_WP_BYTES = 25 * 1024 * 1024;
   const MAX_VIDEO_WP_BYTES = 80 * 1024 * 1024;
   const MAX_IMPORT_JSON_BYTES = 2 * 1024 * 1024;
+  const GITHUB_RELEASE_API = "https://api.github.com/repos/wesiks/aura-studio/releases/latest";
+  const GITHUB_RELEASES_PAGE = "https://github.com/wesiks/aura-studio/releases/latest";
+  const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+  let updateCheckInFlight = false;
+  let autoUpdateCheckedInSession = false;
+
+  function getCurrentVersion() {
+    if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest) {
+      const manifest = chrome.runtime.getManifest();
+      if (manifest && manifest.version) return manifest.version;
+    }
+    return "1.3.2";
+  }
+
+  function isUpdateAvailable() {
+    const latest = config && config.updates ? config.updates.latestVersion : "";
+    return Boolean(latest && window.AuraStorage.compareSemver(latest, getCurrentVersion()) > 0);
+  }
+
+  function renderUpdateUI() {
+    const cur = getCurrentVersion();
+    const upd = (config && config.updates) || {};
+    const available = isUpdateAvailable();
+
+    const toggleEl = document.getElementById("toggle-auto-updates");
+    if (toggleEl) toggleEl.checked = upd.autoCheck !== false;
+
+    const statusEl = document.getElementById("update-status-label");
+    if (statusEl) {
+      if (available) {
+        statusEl.textContent = `Установлена v${cur} · Доступна новая версия v${upd.latestVersion}`;
+      } else if (upd.lastCheckedAt) {
+        const checkedTime = new Date(upd.lastCheckedAt).toLocaleTimeString("ru-RU", {
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+        statusEl.textContent = `Установлена v${cur} · Актуально (проверено в ${checkedTime})`;
+      } else {
+        statusEl.textContent = `Установлена версия v${cur}`;
+      }
+    }
+
+    const openBtn = document.getElementById("btn-open-release");
+    if (openBtn) openBtn.classList.toggle("hidden", !available);
+
+    const banner = document.getElementById("update-banner");
+    const bannerText = document.getElementById("update-banner-text");
+    if (banner && bannerText) {
+      const showBanner = available && upd.latestVersion !== upd.dismissedVersion;
+      banner.classList.toggle("hidden", !showBanner);
+      if (showBanner) {
+        bannerText.textContent = `Доступна Aura Studio v${upd.latestVersion}`;
+      }
+    }
+  }
+
+  async function checkForUpdates(manual) {
+    if (updateCheckInFlight || !config) return;
+    updateCheckInFlight = true;
+    const checkBtn = document.getElementById("btn-check-updates");
+    if (checkBtn && manual) checkBtn.disabled = true;
+
+    const ctrl = new AbortController();
+    const timeoutId = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const res = await fetch(GITHUB_RELEASE_API, {
+        headers: { Accept: "application/vnd.github+json" },
+        signal: ctrl.signal
+      });
+      if (!res.ok) throw new Error("HTTP error");
+      const data = await res.json();
+      const latest = window.AuraStorage.sanitizeSemver(data && data.tag_name);
+      if (!latest) throw new Error("Invalid version");
+      const relUrl = window.AuraStorage.sanitizeGithubReleaseUrl(data && data.html_url) || GITHUB_RELEASES_PAGE;
+      config.updates.lastCheckedAt = Date.now();
+      config.updates.latestVersion = latest;
+      config.updates.releaseUrl = relUrl;
+      await persist();
+      renderUpdateUI();
+      if (manual) {
+        showToast(isUpdateAvailable() ? `Доступна версия v${latest}` : "У вас актуальная версия");
+      }
+    } catch {
+      if (manual) showToast("Не удалось проверить обновления");
+    } finally {
+      clearTimeout(timeoutId);
+      updateCheckInFlight = false;
+      if (checkBtn) checkBtn.disabled = false;
+    }
+  }
 
   function showToast(message) {
     const el = document.getElementById("toast");
@@ -279,6 +369,16 @@
       config.weather.cachedAt = Date.now();
       await persist();
     });
+
+    if (
+      !autoUpdateCheckedInSession &&
+      config.updates &&
+      config.updates.autoCheck !== false &&
+      Date.now() - (config.updates.lastCheckedAt || 0) >= UPDATE_CHECK_INTERVAL_MS
+    ) {
+      autoUpdateCheckedInSession = true;
+      checkForUpdates(false);
+    }
   }
 
   function syncControlsFromConfig() {
@@ -334,6 +434,7 @@
         window.AuraUI.syncEnhancedSelect(document.getElementById(id));
       });
     }
+    renderUpdateUI();
   }
 
   function renderBuiltinWallpapersGrid() {
@@ -966,6 +1067,10 @@
         config = window.AuraStorage.deepMerge(window.AuraStorage.DEFAULT_CONFIG, parsed);
         config.weather.cachedAt = 0;
         config.weather.cachedData = null;
+        config.updates.lastCheckedAt = 0;
+        config.updates.latestVersion = "";
+        config.updates.releaseUrl = "";
+        config.updates.dismissedVersion = "";
         await persist();
         await renderAll();
         await renderAllWallpaperGrids();
@@ -982,6 +1087,45 @@
       await renderAll();
       await renderAllWallpaperGrids();
       showToast("Настройки сброшены");
+    });
+
+    document.getElementById("toggle-auto-updates").addEventListener("change", async (e) => {
+      config.updates.autoCheck = e.target.checked;
+      await persist();
+      renderUpdateUI();
+      if (e.target.checked) checkForUpdates(false);
+    });
+
+    document.getElementById("btn-check-updates").addEventListener("click", () => {
+      checkForUpdates(true);
+    });
+
+    document.getElementById("btn-open-release").addEventListener("click", () => {
+      const targetUrl =
+        window.AuraStorage.sanitizeGithubReleaseUrl(config.updates && config.updates.releaseUrl) ||
+        GITHUB_RELEASES_PAGE;
+      window.open(targetUrl, "_blank", "noopener");
+    });
+
+    document.getElementById("btn-copy-update-path").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText("%LOCALAPPDATA%\\AuraStudio\\update.bat");
+        showToast("Путь к update.bat скопирован");
+      } catch {
+        showToast("Не удалось скопировать");
+      }
+    });
+
+    document.getElementById("btn-banner-update").addEventListener("click", () => {
+      openDrawer("settings");
+    });
+
+    document.getElementById("btn-banner-dismiss").addEventListener("click", async () => {
+      if (config.updates && config.updates.latestVersion) {
+        config.updates.dismissedVersion = config.updates.latestVersion;
+        await persist();
+      }
+      renderUpdateUI();
     });
 
     document.getElementById("close-tab-modal").addEventListener("click", closeTabModal);
@@ -1090,7 +1234,8 @@
     bindEvents();
 
     const openSettingsFromHash = window.location.hash === "#settings";
-    if (openSettingsFromHash && config.enabled === false) {
+    const openUpdatesFromHash = window.location.hash === "#updates";
+    if ((openSettingsFromHash || openUpdatesFromHash) && config.enabled === false) {
       config.enabled = true;
       await persist();
     } else if (config.enabled === false) {
@@ -1100,8 +1245,8 @@
     }
 
     await renderAll();
-    if (openSettingsFromHash) {
-      openDrawer("appearance");
+    if (openSettingsFromHash || openUpdatesFromHash) {
+      openDrawer(openUpdatesFromHash ? "settings" : "appearance");
       history.replaceState(null, "", "newtab.html");
     }
   }

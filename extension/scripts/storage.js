@@ -46,6 +46,13 @@
       glassOpacity: 46,
       radius: 14
     },
+    updates: {
+      autoCheck: true,
+      lastCheckedAt: 0,
+      latestVersion: "",
+      releaseUrl: "",
+      dismissedVersion: ""
+    },
     tabs: [
       { id: "tab-1", title: "Google", url: "https://www.google.com", badge: "", color: "#3b82f6", useFavicon: true },
       { id: "tab-2", title: "GitHub", url: "https://github.com", badge: "", color: "#27272a", useFavicon: true },
@@ -106,6 +113,30 @@
 
   function clampNum(val, min, max, fallback) {
     return typeof val === "number" && Number.isFinite(val) ? Math.max(min, Math.min(max, val)) : fallback;
+  }
+
+  function sanitizeSemver(val) {
+    const str = typeof val === "string" ? val.trim() : "";
+    const match = str.match(/^v?(\d+)\.(\d+)\.(\d+)$/);
+    return match ? `${Number(match[1])}.${Number(match[2])}.${Number(match[3])}` : "";
+  }
+
+  function compareSemver(a, b) {
+    const sa = sanitizeSemver(a);
+    const sb = sanitizeSemver(b);
+    if (!sa || !sb) return 0;
+    const pa = sa.split(".").map(Number);
+    const pb = sb.split(".").map(Number);
+    for (let i = 0; i < 3; i++) {
+      if (pa[i] > pb[i]) return 1;
+      if (pa[i] < pb[i]) return -1;
+    }
+    return 0;
+  }
+
+  function sanitizeGithubReleaseUrl(rawUrl) {
+    const safe = safeHttpUrl(rawUrl, "", { httpsOnly: true });
+    return safe.startsWith("https://github.com/wesiks/aura-studio/") ? safe : "";
   }
 
   const ALLOWED_ENGINES = new Set(["google", "yandex", "duckduckgo", "bing", "youtube"]);
@@ -227,6 +258,13 @@
       out.weather.longitude = clampNum(out.weather.longitude, -180, 180, DEFAULT_CONFIG.weather.longitude);
       out.weather.cachedAt = clampNum(out.weather.cachedAt, 0, Number.MAX_SAFE_INTEGER, 0);
     }
+    if (isPlainObject(out.updates)) {
+      out.updates.autoCheck = out.updates.autoCheck !== false;
+      out.updates.lastCheckedAt = clampNum(out.updates.lastCheckedAt, 0, Number.MAX_SAFE_INTEGER, 0);
+      out.updates.latestVersion = sanitizeSemver(out.updates.latestVersion);
+      out.updates.dismissedVersion = sanitizeSemver(out.updates.dismissedVersion);
+      out.updates.releaseUrl = sanitizeGithubReleaseUrl(out.updates.releaseUrl);
+    }
     return out;
   }
 
@@ -343,6 +381,9 @@
     isPlainObject,
     safeHttpUrl,
     sanitizeHexColor,
+    sanitizeSemver,
+    compareSemver,
+    sanitizeGithubReleaseUrl,
     sanitizeWeatherCache,
     deepMerge,
     loadConfig,

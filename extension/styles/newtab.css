@@ -2567,7 +2567,8 @@ body.theme-light .wp-metrics-pill {
 body.aura-disabled #wallpaper-stage,
 body.aura-disabled .viewport-shell,
 body.aura-disabled .floating-weather,
-body.aura-disabled .corner-controls {
+body.aura-disabled .corner-controls,
+body.aura-disabled .update-banner {
   display: none !important;
 }
 
@@ -2587,6 +2588,64 @@ body.aura-disabled .corner-controls {
   font-family: var(--font-serif);
   font-size: 26px;
   color: rgba(246, 244, 240, 0.72);
+}
+
+.update-banner {
+  position: fixed;
+  left: 22px;
+  bottom: 20px;
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border-strong);
+  background: rgba(var(--glass-rgb), 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+
+.update-banner-text {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.update-banner-btn {
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.2);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.update-banner-btn:hover {
+  background: rgba(var(--accent-rgb), 0.34);
+}
+
+.update-banner-close {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.update-banner-close:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
 }
 
 .toast {

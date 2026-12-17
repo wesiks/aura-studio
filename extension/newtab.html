@@ -314,6 +314,25 @@
         <div class="pref-divider"></div>
 
         <section class="pref-section">
+          <div class="pref-kicker">ОБНОВЛЕНИЯ</div>
+          <div class="compact-switch-list">
+            <label class="compact-switch-row">
+              <span>Автопроверка релизов на GitHub</span>
+              <input type="checkbox" id="toggle-auto-updates" class="switch">
+            </label>
+          </div>
+          <p id="update-status-label" class="hint-text mt-8"></p>
+          <div class="backup-actions mt-8">
+            <button id="btn-check-updates" class="inline-action-btn" type="button">Проверить сейчас</button>
+            <button id="btn-open-release" class="inline-action-btn hidden" type="button">Открыть релиз</button>
+            <button id="btn-copy-update-path" class="inline-action-btn" type="button">Путь к update.bat</button>
+          </div>
+          <p class="hint-text mt-6">Для обновления без потери настроек и обоев запустите update.bat и нажмите ↻ на карточке Aura Studio в chrome://extensions.</p>
+        </section>
+
+        <div class="pref-divider"></div>
+
+        <section class="pref-section">
           <div class="pref-kicker">ГОРЯЧИЕ КЛАВИШИ</div>
           <div class="shortcuts-list">
             <div class="shortcut-row"><span>Палитра команд (вкладки и закладки)</span><span class="kbd-hint">Ctrl + K</span></div>
@@ -377,6 +396,12 @@
         </div>
       </div>
     </form>
+  </div>
+
+  <div id="update-banner" class="update-banner glass-panel hidden" role="status">
+    <span id="update-banner-text" class="update-banner-text"></span>
+    <button id="btn-banner-update" class="update-banner-btn" type="button">Обновить</button>
+    <button id="btn-banner-dismiss" class="update-banner-close" type="button" aria-label="Скрыть">✕</button>
   </div>
 
   <div id="toast" class="toast hidden" role="status"></div>
