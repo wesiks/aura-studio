@@ -380,6 +380,7 @@
 
       dropdown.classList.remove("hidden");
       form.classList.add("has-suggestions");
+      if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
     }
 
     async function loadSuggestions(query) {
@@ -837,6 +838,7 @@
 
     renderWeatherPopoverContents(pop, config, callbacks);
     pop.classList.remove("hidden");
+    if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
 
     if (weatherOutsideHandler) document.removeEventListener("mousedown", weatherOutsideHandler);
     weatherOutsideHandler = (e) => {

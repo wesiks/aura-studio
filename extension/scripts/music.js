@@ -472,6 +472,7 @@
     });
 
     pop.classList.remove("hidden");
+    if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
     if (launcherOutsideHandler) document.removeEventListener("mousedown", launcherOutsideHandler);
     launcherOutsideHandler = (e) => {
       if (!pop.contains(e.target) && (!anchorEl || !anchorEl.contains(e.target))) {

@@ -35,7 +35,7 @@
       const manifest = chrome.runtime.getManifest();
       if (manifest && manifest.version) return manifest.version;
     }
-    return "1.4.3";
+    return "1.4.4";
   }
 
   function isUpdateAvailable() {
@@ -168,6 +168,25 @@
     if (window.AuraLiquidGlass) {
       window.AuraLiquidGlass.sync(glassStyle === "liquid" && cfg.enabled !== false, { glassBlur: app.glassBlur });
     }
+    try {
+      const wp = cfg.wallpaper || {};
+      localStorage.setItem("aura_boot_snap", JSON.stringify({
+        enabled: cfg.enabled !== false,
+        tone: app.tone === "light" ? "light" : "dark",
+        fontStyle,
+        density,
+        glassStyle,
+        monoIcons: app.monoIcons !== false,
+        parallax: app.parallax !== false,
+        accent: app.accent,
+        glassBlur: app.glassBlur,
+        glassOpacity: app.glassOpacity,
+        radius: app.radius,
+        wpBlur: wp.blur,
+        wpDim: wp.dim,
+        wpGrain: wp.grain
+      }));
+    } catch (_) {}
   }
 
   function persist() {
@@ -175,6 +194,11 @@
     const json = JSON.stringify(snapshot);
     recentSavedJsons.push(json);
     if (recentSavedJsons.length > 16) recentSavedJsons.shift();
+    if (snapshot.enabled === false) {
+      try {
+        localStorage.setItem("aura_boot_snap", JSON.stringify({ enabled: false }));
+      } catch (_) {}
+    }
     persistChain = persistChain
       .then(() => window.AuraStorage.saveConfig(snapshot))
       .catch(() => {});
@@ -213,6 +237,7 @@
       },
       onOpenSettings: (tab) => openDrawer(tab)
     });
+    if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
   }
 
   function hideContextMenu() {
@@ -348,11 +373,7 @@
 
     document.getElementById("disabled-screen").classList.add("hidden");
     applyAppearance(config);
-    await window.AuraWallpapers.applyWallpaper(config);
-    if (!gridsInitialized) {
-      gridsInitialized = true;
-      await renderAllWallpaperGrids();
-    }
+    const wallpaperPromise = window.AuraWallpapers.applyWallpaper(config);
 
     window.AuraWidgets.renderClock(document.getElementById("widget-clock"), config);
 
@@ -379,6 +400,12 @@
     renderTabsSection();
     syncControlsFromConfig();
 
+    await wallpaperPromise;
+    if (!gridsInitialized) {
+      gridsInitialized = true;
+      await renderAllWallpaperGrids();
+    }
+
     await window.AuraWidgets.updateWeather(config, async (currentData) => {
       config.weather.cachedData = currentData;
       config.weather.cachedAt = Date.now();
@@ -398,6 +425,15 @@
       autoUpdateCheckedInSession = true;
       checkForUpdates(false);
     }
+  }
+
+  function updateRangeProgress(el) {
+    if (!el) return;
+    const min = Number(el.min || 0);
+    const max = Number(el.max || 100);
+    const val = Number(el.value || 0);
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    el.style.setProperty("--range-pct", `${pct.toFixed(1)}%`);
   }
 
   function syncControlsFromConfig() {
@@ -432,6 +468,16 @@
     document.getElementById("val-glass-opacity").textContent = `${config.appearance.glassOpacity}%`;
     document.getElementById("range-radius").value = config.appearance.radius;
     document.getElementById("val-radius").textContent = `${config.appearance.radius}px`;
+
+    const rangeIds = [
+      "range-bg-blur",
+      "range-bg-dim",
+      "range-bg-grain",
+      "range-glass-blur",
+      "range-glass-opacity",
+      "range-radius"
+    ];
+    rangeIds.forEach((id) => updateRangeProgress(document.getElementById(id)));
 
     document.getElementById("select-icon-style").value = config.appearance.monoIcons !== false ? "mono" : "color";
     document.getElementById("toggle-parallax").checked = config.appearance.parallax !== false;
@@ -675,6 +721,7 @@
     document.getElementById("backdrop").classList.remove("hidden");
     document.getElementById("settings-drawer").classList.remove("hidden");
     if (tabName) switchDrawerTab(tabName);
+    if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
   }
 
   function closeDrawer() {
@@ -728,6 +775,7 @@
 
     document.getElementById("backdrop").classList.remove("hidden");
     modal.classList.remove("hidden");
+    if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
     document.getElementById("tab-input-url").focus();
   }
 
@@ -1040,6 +1088,7 @@
         const val = Number(el.value);
         setter(val);
         document.getElementById(valId).textContent = `${val}${suffix}`;
+        updateRangeProgress(el);
         onLive();
       });
       el.addEventListener("change", () => persist());
