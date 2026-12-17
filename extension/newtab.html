@@ -7,10 +7,9 @@
   <link rel="stylesheet" href="styles/fonts.css">
   <link rel="stylesheet" href="styles/newtab.css">
 </head>
-<body class="theme-dark font-editorial density-balanced mono-icons no-topbar">
+<body class="theme-dark font-editorial density-balanced mono-icons">
   <div id="wallpaper-stage" aria-hidden="true">
     <div id="wallpaper-gradient" class="wallpaper-layer"></div>
-    <img id="wallpaper-image" class="wallpaper-layer hidden" alt="">
     <video id="wallpaper-video" class="wallpaper-layer hidden" autoplay loop muted playsinline></video>
     <canvas id="wallpaper-live-canvas" class="wallpaper-layer hidden"></canvas>
     <div id="wallpaper-blur-overlay" class="wallpaper-layer"></div>
@@ -60,10 +59,10 @@
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
       </svg>
-      <input type="text" id="cmd-input" class="cmd-input" placeholder="Найти открытую вкладку, закладку, сайт или команду..." autocomplete="off">
+      <input type="text" id="cmd-input" class="cmd-input" role="combobox" aria-expanded="true" aria-controls="cmd-results" aria-autocomplete="list" placeholder="Найти открытую вкладку, закладку, сайт или команду..." autocomplete="off">
       <span class="kbd-hint">ESC</span>
     </div>
-    <div id="cmd-results" class="cmd-results"></div>
+    <div id="cmd-results" class="cmd-results" role="listbox"></div>
     <div class="cmd-footer">
       <span>↑↓ навигация · Enter открыть</span>
     </div>
@@ -81,15 +80,15 @@
       </button>
     </div>
 
-    <nav class="drawer-tabs" role="tablist">
-      <button class="drawer-tab active" data-tab="appearance" type="button">Внешний вид</button>
-      <button class="drawer-tab" data-tab="layout" type="button">Макет</button>
-      <button class="drawer-tab" data-tab="modules" type="button">Модули</button>
-      <button class="drawer-tab" data-tab="settings" type="button">Настройки</button>
+    <nav class="drawer-tabs" role="tablist" aria-label="Разделы настроек">
+      <button id="drawer-tab-appearance" class="drawer-tab active" data-tab="appearance" type="button" role="tab" aria-selected="true" aria-controls="drawer-pane-appearance" tabindex="0">Внешний вид</button>
+      <button id="drawer-tab-layout" class="drawer-tab" data-tab="layout" type="button" role="tab" aria-selected="false" aria-controls="drawer-pane-layout" tabindex="-1">Макет</button>
+      <button id="drawer-tab-modules" class="drawer-tab" data-tab="modules" type="button" role="tab" aria-selected="false" aria-controls="drawer-pane-modules" tabindex="-1">Модули</button>
+      <button id="drawer-tab-settings" class="drawer-tab" data-tab="settings" type="button" role="tab" aria-selected="false" aria-controls="drawer-pane-settings" tabindex="-1">Настройки</button>
     </nav>
 
     <div class="drawer-body">
-      <div class="drawer-pane active" data-pane="appearance">
+      <div id="drawer-pane-appearance" class="drawer-pane active" data-pane="appearance" role="tabpanel" aria-labelledby="drawer-tab-appearance">
         <section class="pref-section">
           <div class="pref-kicker">ФОН И АТМОСФЕРА</div>
           <div class="pref-sub">Готовые сцены или ваши обои</div>
@@ -171,7 +170,7 @@
         </section>
       </div>
 
-      <div class="drawer-pane" data-pane="layout">
+      <div id="drawer-pane-layout" class="drawer-pane" data-pane="layout" role="tabpanel" aria-labelledby="drawer-tab-layout">
         <section class="pref-section">
           <div class="pref-kicker">ПЛОТНОСТЬ И СЕТКА</div>
 
@@ -240,7 +239,7 @@
         </section>
       </div>
 
-      <div class="drawer-pane" data-pane="modules">
+      <div id="drawer-pane-modules" class="drawer-pane" data-pane="modules" role="tabpanel" aria-labelledby="drawer-tab-modules">
         <section class="pref-section">
           <div class="pref-kicker">МОДУЛИ ЭКРАНА</div>
           <div class="compact-switch-list">
@@ -298,7 +297,7 @@
         </section>
       </div>
 
-      <div class="drawer-pane" data-pane="settings">
+      <div id="drawer-pane-settings" class="drawer-pane" data-pane="settings" role="tabpanel" aria-labelledby="drawer-tab-settings">
         <section class="pref-section">
           <div class="pref-kicker">РЕЗЕРВНАЯ КОПИЯ</div>
           <div class="backup-actions">

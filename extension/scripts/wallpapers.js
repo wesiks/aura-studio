@@ -58,6 +58,34 @@
   let activeObjectUrl = null;
   let liveRafId = null;
   let resizeHandler = null;
+  let visibilityHandler = null;
+  const reducedMotionQuery = typeof window !== "undefined" && window.matchMedia
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+
+  function ensureWallpaperImageEl() {
+    let imgEl = document.getElementById("wallpaper-image");
+    if (!imgEl) {
+      const stage = document.getElementById("wallpaper-stage");
+      const videoEl = document.getElementById("wallpaper-video");
+      if (!stage) return null;
+      imgEl = document.createElement("img");
+      imgEl.id = "wallpaper-image";
+      imgEl.className = "wallpaper-layer hidden";
+      imgEl.alt = "";
+      if (videoEl) {
+        stage.insertBefore(imgEl, videoEl);
+      } else {
+        stage.appendChild(imgEl);
+      }
+    }
+    return imgEl;
+  }
+
+  function removeWallpaperImageEl() {
+    const imgEl = document.getElementById("wallpaper-image");
+    if (imgEl) imgEl.remove();
+  }
 
   function revokeActiveObjectUrl() {
     if (activeObjectUrl) {
@@ -74,6 +102,10 @@
     if (resizeHandler) {
       window.removeEventListener("resize", resizeHandler);
       resizeHandler = null;
+    }
+    if (visibilityHandler) {
+      document.removeEventListener("visibilitychange", visibilityHandler);
+      visibilityHandler = null;
     }
     const canvas = document.getElementById("wallpaper-live-canvas");
     if (canvas) canvas.classList.add("hidden");
@@ -228,8 +260,24 @@
         }
       }
 
-      liveRafId = requestAnimationFrame(frame);
+      if (!document.hidden && !(reducedMotionQuery && reducedMotionQuery.matches)) {
+        liveRafId = requestAnimationFrame(frame);
+      } else {
+        liveRafId = null;
+      }
     }
+
+    visibilityHandler = () => {
+      if (document.hidden || (reducedMotionQuery && reducedMotionQuery.matches)) {
+        if (liveRafId) {
+          cancelAnimationFrame(liveRafId);
+          liveRafId = null;
+        }
+      } else if (!liveRafId) {
+        liveRafId = requestAnimationFrame(frame);
+      }
+    };
+    document.addEventListener("visibilitychange", visibilityHandler);
 
     frame();
   }
@@ -265,7 +313,6 @@
     const mySeq = ++applySeq;
     ensureSeamlessGrain();
     const gradEl = document.getElementById("wallpaper-gradient");
-    const imgEl = document.getElementById("wallpaper-image");
     const videoEl = document.getElementById("wallpaper-video");
     const wp = config.wallpaper;
 
@@ -290,16 +337,18 @@
           activeObjectUrl = URL.createObjectURL(record.blob);
           const isVideo = record.kind === "video" || (record.blob.type && record.blob.type.startsWith("video/"));
           if (isVideo && videoEl) {
-            imgEl.classList.add("hidden");
-            imgEl.removeAttribute("src");
+            removeWallpaperImageEl();
             videoEl.src = activeObjectUrl;
             videoEl.classList.remove("hidden");
             videoEl.play().catch(() => {});
             gradEl.style.background = "#141210";
             return;
           }
-          imgEl.src = activeObjectUrl;
-          imgEl.classList.remove("hidden");
+          const imgEl = ensureWallpaperImageEl();
+          if (imgEl) {
+            imgEl.src = activeObjectUrl;
+            imgEl.classList.remove("hidden");
+          }
           gradEl.style.background = "#141210";
           return;
         }
@@ -312,17 +361,19 @@
         ? window.AuraStorage.safeHttpUrl(wp.url, "", { httpsOnly: true })
         : "";
       if (safeImgUrl) {
-        imgEl.referrerPolicy = "no-referrer";
-        imgEl.src = safeImgUrl;
-        imgEl.classList.remove("hidden");
+        const imgEl = ensureWallpaperImageEl();
+        if (imgEl) {
+          imgEl.referrerPolicy = "no-referrer";
+          imgEl.src = safeImgUrl;
+          imgEl.classList.remove("hidden");
+        }
         gradEl.style.background = "#141210";
         return;
       }
     }
 
     if (wp.type === "live") {
-      imgEl.classList.add("hidden");
-      imgEl.removeAttribute("src");
+      removeWallpaperImageEl();
       gradEl.style.background = "#0b0e14";
       startLiveScene(wp.id || "live-rain");
       return;
@@ -330,14 +381,16 @@
 
     const found = BUILTIN_WALLPAPERS.find((w) => w.id === wp.id) || BUILTIN_WALLPAPERS[0];
     if (found.image) {
-      imgEl.src = found.image;
-      imgEl.classList.remove("hidden");
+      const imgEl = ensureWallpaperImageEl();
+      if (imgEl) {
+        imgEl.src = found.image;
+        imgEl.classList.remove("hidden");
+      }
       gradEl.style.background = "#141210";
       return;
     }
 
-    imgEl.classList.add("hidden");
-    imgEl.removeAttribute("src");
+    removeWallpaperImageEl();
     gradEl.style.background = found.css || "#141210";
   }
 
@@ -345,6 +398,7 @@
     ++applySeq;
     revokeActiveObjectUrl();
     stopLiveCanvas();
+    removeWallpaperImageEl();
     const videoEl = document.getElementById("wallpaper-video");
     if (videoEl) {
       videoEl.pause();

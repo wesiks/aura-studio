@@ -1,6 +1,23 @@
 (function () {
   let config = null;
 
+  function applyPopupTheme(cfg) {
+    const app = (cfg && cfg.appearance) || {};
+    document.body.classList.toggle("theme-light", app.tone === "light");
+    document.body.classList.toggle("theme-dark", app.tone !== "light");
+    const accent = window.AuraStorage.sanitizeHexColor(app.accent, "#d8c0a8");
+    const clean = accent.replace("#", "");
+    const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+    const num = parseInt(full, 16);
+    if (!Number.isNaN(num)) {
+      document.documentElement.style.setProperty("--accent", accent);
+      document.documentElement.style.setProperty(
+        "--accent-rgb",
+        `${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}`
+      );
+    }
+  }
+
   function renderPowerState(isOn) {
     const pill = document.getElementById("power-toggle-btn");
     const pillText = document.getElementById("power-pill-text");
@@ -45,8 +62,8 @@
     if (!btn) return;
     const currentVersion =
       typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest
-        ? (chrome.runtime.getManifest().version || "1.3.2")
-        : "1.3.2";
+        ? (chrome.runtime.getManifest().version || "1.3.3")
+        : "1.3.3";
     const latest = cfg.updates && cfg.updates.latestVersion ? cfg.updates.latestVersion : "";
     if (latest && window.AuraStorage.compareSemver(latest, currentVersion) > 0) {
       btn.textContent = `Доступна v${latest} · Обновить`;
@@ -58,6 +75,7 @@
 
   async function init() {
     config = await window.AuraStorage.loadConfig();
+    applyPopupTheme(config);
     renderPowerState(config.enabled !== false);
     renderUpdateNotice(config);
 

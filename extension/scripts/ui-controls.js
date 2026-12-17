@@ -177,23 +177,44 @@
     }
 
     function trackDrag(el, onMove) {
+      let dragging = false;
       const handle = (ev) => {
         const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return;
         const x = clamp((ev.clientX - r.left) / r.width, 0, 1);
         const y = clamp((ev.clientY - r.top) / r.height, 0, 1);
         onMove(x, y);
       };
-      el.addEventListener("mousedown", (e) => {
+      const finish = (ev) => {
+        if (!dragging) return;
+        dragging = false;
+        if (ev && ev.pointerId !== undefined && el.hasPointerCapture && el.hasPointerCapture(ev.pointerId)) {
+          try {
+            el.releasePointerCapture(ev.pointerId);
+          } catch {
+          }
+        }
+        if (onChange) onChange(getCurrentHex());
+      };
+      el.addEventListener("pointerdown", (e) => {
         e.preventDefault();
+        dragging = true;
+        if (e.pointerId !== undefined && el.setPointerCapture) {
+          try {
+            el.setPointerCapture(e.pointerId);
+          } catch {
+          }
+        }
         handle(e);
-        const move = (ev) => handle(ev);
-        const up = () => {
-          window.removeEventListener("mousemove", move);
-          window.removeEventListener("mouseup", up);
-          if (onChange) onChange(getCurrentHex());
-        };
-        window.addEventListener("mousemove", move);
-        window.addEventListener("mouseup", up);
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        handle(e);
+      });
+      el.addEventListener("pointerup", finish);
+      el.addEventListener("pointercancel", finish);
+      el.addEventListener("lostpointercapture", () => {
+        if (dragging) finish();
       });
     }
 
@@ -241,8 +262,13 @@
   let activeSelectMenu = null;
   let activeSelectCleanup = null;
 
-  function closeSelectMenu() {
+  function closeSelectMenu(restoreFocus) {
     if (activeSelectMenu) {
+      const owner = activeSelectMenu._ownerSelect;
+      if (owner && owner._auraTrigger) {
+        owner._auraTrigger.setAttribute("aria-expanded", "false");
+        if (restoreFocus) owner._auraTrigger.focus();
+      }
       activeSelectMenu.remove();
       activeSelectMenu = null;
     }
@@ -264,6 +290,10 @@
     const trigger = document.createElement("button");
     trigger.type = "button";
     trigger.className = `aura-select-trigger ${selectEl.className.replace("native-select-hidden", "").trim()}`;
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    const ariaLabel = selectEl.getAttribute("aria-label");
+    if (ariaLabel) trigger.setAttribute("aria-label", ariaLabel);
 
     const labelSpan = document.createElement("span");
     labelSpan.className = "aura-select-label";
@@ -302,13 +332,18 @@
 
     const menu = document.createElement("div");
     menu.className = "aura-popover glass-panel aura-select-menu";
+    menu.setAttribute("role", "listbox");
     menu._ownerSelect = selectEl;
+    trigger.setAttribute("aria-expanded", "true");
 
+    const optionButtons = [];
     [...selectEl.options].forEach((opt) => {
       const btn = document.createElement("button");
       btn.type = "button";
       const isSelected = opt.value === selectEl.value;
       btn.className = `aura-select-option${isSelected ? " active" : ""}`;
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", String(isSelected));
 
       const txt = document.createElement("span");
       txt.textContent = opt.textContent;
@@ -320,9 +355,10 @@
       btn.addEventListener("click", () => {
         selectEl.value = opt.value;
         syncEnhancedSelect(selectEl);
-        closeSelectMenu();
+        closeSelectMenu(true);
         selectEl.dispatchEvent(new Event("change", { bubbles: true }));
       });
+      optionButtons.push(btn);
       menu.appendChild(btn);
     });
 
@@ -340,6 +376,27 @@
     menu.style.left = `${Math.max(12, left)}px`;
     menu.style.top = `${top}px`;
 
+    const selectedBtn = optionButtons.find((b) => b.classList.contains("active")) || optionButtons[0];
+    if (selectedBtn) selectedBtn.focus();
+
+    const onKeyDown = (e) => {
+      const idx = optionButtons.indexOf(document.activeElement);
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const next = optionButtons[(idx + 1 + optionButtons.length) % optionButtons.length];
+        if (next) next.focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const prev = optionButtons[(idx - 1 + optionButtons.length) % optionButtons.length];
+        if (prev) prev.focus();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSelectMenu(true);
+      }
+    };
+    menu.addEventListener("keydown", onKeyDown);
+
     const onOutside = (e) => {
       if (!menu.contains(e.target) && e.target !== trigger && !trigger.contains(e.target)) {
         closeSelectMenu();
@@ -349,6 +406,7 @@
     activeSelectCleanup = () => {
       clearTimeout(outsideTimer);
       document.removeEventListener("mousedown", onOutside);
+      menu.removeEventListener("keydown", onKeyDown);
     };
   }
 

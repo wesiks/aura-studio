@@ -35,7 +35,7 @@
       const manifest = chrome.runtime.getManifest();
       if (manifest && manifest.version) return manifest.version;
     }
-    return "1.3.2";
+    return "1.3.3";
   }
 
   function isUpdateAvailable() {
@@ -522,6 +522,39 @@
     await renderCustomWallpapersGrid();
   }
 
+  async function makeThumbnailBlob(file) {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxW = 280;
+          const maxH = 160;
+          const scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight, 1);
+          const w = Math.max(1, Math.round(img.naturalWidth * scale));
+          const h = Math.max(1, Math.round(img.naturalHeight * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          canvas.toBlob((blob) => {
+            URL.revokeObjectURL(url);
+            resolve(blob || null);
+          }, "image/webp", 0.82);
+        } catch {
+          URL.revokeObjectURL(url);
+          resolve(null);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(null);
+      };
+      img.src = url;
+    });
+  }
+
   let customGridSeq = 0;
 
   async function renderCustomWallpapersGrid() {
@@ -547,10 +580,15 @@
       if (!item || !item.id) return;
       const hasBlob = item.blob instanceof Blob;
       const isVideo = item.kind === "video" || (hasBlob && item.blob.type && item.blob.type.startsWith("video/"));
-      const thumbUrl = !isVideo && hasBlob ? URL.createObjectURL(item.blob) : "";
+      const previewBlob = item.thumbBlob instanceof Blob ? item.thumbBlob : (hasBlob ? item.blob : null);
+      const thumbUrl = !isVideo && previewBlob ? URL.createObjectURL(previewBlob) : "";
       if (thumbUrl) customThumbUrls.push(thumbUrl);
 
-      const card = document.createElement("div");
+      const wrap = document.createElement("div");
+      wrap.className = "backdrop-thumb-wrap";
+
+      const card = document.createElement("button");
+      card.type = "button";
       const isActive = config.wallpaper.type === "custom" && config.wallpaper.id === item.id;
       card.className = `backdrop-thumb${isActive ? " active" : ""}`;
       if (isVideo || !thumbUrl) {
@@ -575,6 +613,7 @@
       delBtn.className = "wallpaper-delete-btn";
       delBtn.textContent = "✕";
       delBtn.title = "Удалить обои";
+      delBtn.setAttribute("aria-label", `Удалить обои ${item.name || ""}`.trim());
       delBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
         try {
@@ -602,8 +641,9 @@
         await renderAllWallpaperGrids();
       });
 
-      card.append(label, delBtn);
-      grid.appendChild(card);
+      card.appendChild(label);
+      wrap.append(card, delBtn);
+      grid.appendChild(wrap);
     });
   }
 
@@ -630,7 +670,10 @@
 
   function switchDrawerTab(tabName) {
     document.querySelectorAll(".drawer-tab").forEach((t) => {
-      t.classList.toggle("active", t.dataset.tab === tabName);
+      const isActive = t.dataset.tab === tabName;
+      t.classList.toggle("active", isActive);
+      t.setAttribute("aria-selected", String(isActive));
+      t.setAttribute("tabindex", isActive ? "0" : "-1");
     });
     document.querySelectorAll(".drawer-pane").forEach((p) => {
       p.classList.toggle("active", p.dataset.pane === tabName);
@@ -719,20 +762,31 @@
       window.AuraCommand.closePalette();
     });
 
+    let parallaxRaf = 0;
+    let latestMouseX = 0;
+    let latestMouseY = 0;
+    let latestHoverCard = null;
+    const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+
     document.addEventListener("mousemove", (e) => {
-      if (config && config.appearance.parallax !== false) {
-        const dx = (e.clientX / window.innerWidth - 0.5) * -10;
-        const dy = (e.clientY / window.innerHeight - 0.5) * -10;
+      if (!config || config.appearance.parallax === false) return;
+      if (reducedMotion && reducedMotion.matches) return;
+      latestMouseX = e.clientX;
+      latestMouseY = e.clientY;
+      latestHoverCard = e.target.closest(".tab-tile");
+      if (parallaxRaf) return;
+      parallaxRaf = requestAnimationFrame(() => {
+        parallaxRaf = 0;
+        const dx = (latestMouseX / window.innerWidth - 0.5) * -10;
+        const dy = (latestMouseY / window.innerHeight - 0.5) * -10;
         document.documentElement.style.setProperty("--px", `${dx.toFixed(1)}px`);
         document.documentElement.style.setProperty("--py", `${dy.toFixed(1)}px`);
-
-        const card = e.target.closest(".tab-tile");
-        if (card) {
-          const rect = card.getBoundingClientRect();
-          card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-          card.style.setProperty("--my", `${e.clientY - rect.top}px`);
+        if (latestHoverCard) {
+          const rect = latestHoverCard.getBoundingClientRect();
+          latestHoverCard.style.setProperty("--mx", `${latestMouseX - rect.left}px`);
+          latestHoverCard.style.setProperty("--my", `${latestMouseY - rect.top}px`);
         }
-      }
+      });
     });
 
     document.addEventListener("contextmenu", (e) => {
@@ -755,8 +809,20 @@
       if (!e.target.closest("#context-menu")) hideContextMenu();
     });
 
-    document.querySelectorAll(".drawer-tab").forEach((btn) => {
+    const drawerTabs = [...document.querySelectorAll(".drawer-tab")];
+    drawerTabs.forEach((btn, idx) => {
       btn.addEventListener("click", () => switchDrawerTab(btn.dataset.tab));
+      btn.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          e.preventDefault();
+          const dir = e.key === "ArrowRight" ? 1 : -1;
+          const next = drawerTabs[(idx + dir + drawerTabs.length) % drawerTabs.length];
+          if (next) {
+            switchDrawerTab(next.dataset.tab);
+            next.focus();
+          }
+        }
+      });
     });
 
     const widgetToggleMap = {
@@ -891,11 +957,13 @@
       }
       const id = `wp-${Date.now()}`;
       try {
+        const thumbBlob = isAllowedVideo ? null : await makeThumbnailBlob(file);
         await window.AuraStorage.saveCustomWallpaper({
           id,
           kind: isAllowedVideo ? "video" : "image",
           name: (isAllowedVideo ? "▶ " : "") + file.name.replace(/\.[^/.]+$/, "").slice(0, 12),
-          blob: file
+          blob: file,
+          thumbBlob
         });
         config.wallpaper.type = "custom";
         config.wallpaper.id = id;
