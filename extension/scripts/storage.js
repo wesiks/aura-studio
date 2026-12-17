@@ -7,7 +7,8 @@
       clock: true,
       search: true,
       tabs: true,
-      weather: true
+      weather: true,
+      music: true
     },
     clock: {
       userName: "",

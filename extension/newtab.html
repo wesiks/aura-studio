@@ -17,6 +17,9 @@
     <div id="wallpaper-grain-overlay" class="wallpaper-layer"></div>
   </div>
 
+  <div id="music-player" class="music-widget hidden" aria-label="Мини-плеер вкладок"></div>
+  <div id="music-launcher-popover" class="music-launcher-popover glass-panel hidden" role="dialog" aria-label="Музыкальные сервисы"></div>
+
   <button id="floating-weather" class="floating-weather hidden" type="button" title="Открыть прогноз погоды"></button>
   <div id="weather-popover" class="weather-popover glass-panel hidden" role="dialog" aria-label="Прогноз погоды"></div>
 
@@ -259,7 +262,12 @@
               <span>Погода в углу экрана</span>
               <input type="checkbox" id="toggle-weather" class="switch">
             </label>
+            <label class="compact-switch-row">
+              <span>Мини-плеер вкладок</span>
+              <input type="checkbox" id="toggle-music" class="switch">
+            </label>
           </div>
+          <p class="hint-text mt-6">Работает с YouTube Music, Spotify, Яндекс Музыкой, SoundCloud, VK, Apple Music, Deezer и любыми вкладками со звуком.</p>
         </section>
 
         <div class="pref-divider"></div>
@@ -410,6 +418,7 @@
   <script src="scripts/ui-controls.js"></script>
   <script src="scripts/command.js"></script>
   <script src="scripts/widgets.js"></script>
+  <script src="scripts/music.js"></script>
   <script src="scripts/newtab.js"></script>
 </body>
 </html>

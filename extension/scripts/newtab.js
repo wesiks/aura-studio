@@ -35,7 +35,7 @@
       const manifest = chrome.runtime.getManifest();
       if (manifest && manifest.version) return manifest.version;
     }
-    return "1.3.3";
+    return "1.4.0";
   }
 
   function isUpdateAvailable() {
@@ -325,6 +325,9 @@
       if (window.AuraWallpapers && window.AuraWallpapers.stopAllMedia) {
         window.AuraWallpapers.stopAllMedia();
       }
+      if (window.AuraMusic) {
+        window.AuraMusic.renderMusic(document.getElementById("music-player"), { widgets: { music: false } });
+      }
       window.AuraWidgets.closeWeatherPopover();
       document.getElementById("floating-weather").classList.add("hidden");
       redirectToStandardNewTab();
@@ -370,6 +373,10 @@
       await persist();
     });
 
+    if (window.AuraMusic) {
+      await window.AuraMusic.renderMusic(document.getElementById("music-player"), config);
+    }
+
     if (
       !autoUpdateCheckedInSession &&
       config.updates &&
@@ -386,6 +393,7 @@
     document.getElementById("toggle-search").checked = config.widgets.search;
     document.getElementById("toggle-tabs").checked = config.widgets.tabs;
     document.getElementById("toggle-weather").checked = config.widgets.weather;
+    document.getElementById("toggle-music").checked = config.widgets.music !== false;
 
     document.getElementById("select-greeting-mode").value = config.clock.greetingMode || "time";
     document.getElementById("input-user-name").value = config.clock.userName || "";
@@ -829,7 +837,8 @@
       "toggle-clock": "clock",
       "toggle-search": "search",
       "toggle-tabs": "tabs",
-      "toggle-weather": "weather"
+      "toggle-weather": "weather",
+      "toggle-music": "music"
     };
     Object.entries(widgetToggleMap).forEach(([elId, key]) => {
       document.getElementById(elId).addEventListener("change", async (e) => {
@@ -1266,6 +1275,7 @@
           window.AuraUI.closeSelectMenu();
         }
         window.AuraWidgets.closeWeatherPopover();
+        if (window.AuraMusic) window.AuraMusic.closeLauncherPopover();
         hideContextMenu();
         closeDrawer();
         closeTabModal();

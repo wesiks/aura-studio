@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Aura Studio — Кастомный главный экран",
-  "version": "1.3.3",
+  "version": "1.4.0",
   "description": "Эстетичный главный экран с живыми подсказками поиска, палитрой команд Ctrl+K, карточками сайтов и матовыми обоями.",
   "chrome_url_overrides": {
     "newtab": "newtab.html"
@@ -25,7 +25,8 @@
     "tabs",
     "bookmarks",
     "history",
-    "favicon"
+    "favicon",
+    "scripting"
   ],
   "host_permissions": [
     "https://api.open-meteo.com/*",
@@ -34,6 +35,16 @@
     "https://suggest.yandex.ru/*",
     "https://duckduckgo.com/*",
     "https://api.bing.com/*",
-    "https://api.github.com/*"
+    "https://api.github.com/*",
+    "https://music.youtube.com/*",
+    "https://www.youtube.com/*",
+    "https://open.spotify.com/*",
+    "https://music.yandex.ru/*",
+    "https://music.yandex.com/*",
+    "https://soundcloud.com/*",
+    "https://vk.com/*",
+    "https://vk.ru/*",
+    "https://music.apple.com/*",
+    "https://www.deezer.com/*"
   ]
 }
