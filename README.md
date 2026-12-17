@@ -7,7 +7,7 @@
 **Минималистичная стартовая страница и матовая тема для Chromium-браузеров**
 
 ![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-d8c0a8?style=flat-square&labelColor=18181b)
-![Version](https://img.shields.io/badge/release-v1.4.4-27272a?style=flat-square&labelColor=18181b)
+![Version](https://img.shields.io/badge/release-v1.4.5-27272a?style=flat-square&labelColor=18181b)
 ![Privacy](https://img.shields.io/badge/privacy-100%25%20local-27272a?style=flat-square&labelColor=18181b)
 
 </div>
@@ -29,7 +29,7 @@
 
 ## Установка
 
-1. Скачайте архив `aura-studio-extension-v1.4.4.zip` из раздела **[Releases](../../releases)** и распакуйте его *(или клонируйте репозиторий)*.
+1. Скачайте архив `aura-studio-extension-v1.4.5.zip` из раздела **[Releases](../../releases)** и распакуйте его *(или клонируйте репозиторий)*.
 2. Запустите `update.bat` — скрипт установит расширение в постоянную папку `%LOCALAPPDATA%\AuraStudio\extension` (или используйте папку `extension/` напрямую).
 3. Откройте `chrome://extensions/` и включите **Режим разработчика** в правом верхнем углу.
 4. Нажмите **Загрузить распакованное расширение** и выберите `%LOCALAPPDATA%\AuraStudio\extension`.

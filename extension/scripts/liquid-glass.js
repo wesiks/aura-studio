@@ -5,7 +5,8 @@
   const TARGET_SPECS = [
     { selector: ".search-form", opts: { scale: -108, chroma: 6, border: 0.08, mapBlur: 12 } },
     { selector: ".corner-controls", opts: { scale: -72, chroma: 4, border: 0.10, mapBlur: 9 } },
-    { selector: ".music-widget:not(.is-idle)", opts: { scale: -84, chroma: 5, border: 0.09, mapBlur: 10 } },
+    { selector: ".music-widget.is-expanded", opts: { scale: -98, chroma: 5, border: 0.06, mapBlur: 12 } },
+    { selector: ".music-widget:not(.is-idle)", opts: { scale: -66, chroma: 4, border: 0.11, mapBlur: 8 } },
     { selector: ".music-idle-pill", opts: { scale: -72, chroma: 4, border: 0.10, mapBlur: 9 } },
     { selector: ".floating-weather:not(.hidden)", opts: { scale: -72, chroma: 4, border: 0.10, mapBlur: 9 } },
     { selector: ".tab-tile", opts: { scale: -92, chroma: 5, border: 0.08, mapBlur: 11 } },
@@ -172,7 +173,14 @@
     const scales = [o.scale, o.scale + o.chroma, o.scale + 2 * o.chroma];
     const dataUrl = makeMap(w, h, radius, o.border, o.mapBlur);
     const filter = buildFilter(id, scales, w, h, dataUrl);
-    entry = { key, id, filter, refs: 1 };
+    const img = new Image();
+    img.src = dataUrl;
+    entry = { key, id, filter, refs: 1, img, ready: false, readyPromise: null };
+    entry.readyPromise = (typeof img.decode === "function" ? img.decode() : Promise.resolve())
+      .catch(() => {})
+      .then(() => {
+        entry.ready = true;
+      });
     filterCache.set(key, entry);
     return entry;
   }
@@ -208,15 +216,31 @@
       const r = resolveRadius(el, w, h);
       const nextKey = [w, h, r, o.scale, o.chroma, o.border, o.mapBlur].join(":");
       if (nextKey !== currentKey) {
-        releaseFilter(currentKey);
+        const prevKey = currentKey;
+        const prevId = currentId;
         if (supported) {
           const entry = acquireFilter(w, h, r, o);
           currentKey = entry.key;
           currentId = entry.id;
+          if (entry.ready) {
+            releaseFilter(prevKey);
+            applyBackdrop(el, currentId);
+          } else {
+            if (!prevId) applyBackdrop(el, currentId);
+            entry.readyPromise.then(() => {
+              releaseFilter(prevKey);
+              if (activeEnabled && el.isConnected && currentKey === entry.key) {
+                applyBackdrop(el, currentId);
+              }
+            });
+          }
         } else {
+          releaseFilter(prevKey);
           currentKey = nextKey;
           currentId = null;
+          applyBackdrop(el, null);
         }
+        return;
       }
       applyBackdrop(el, currentId);
     }
@@ -324,10 +348,23 @@
     refreshTargets();
   }
 
+  function whenReady() {
+    if (!activeEnabled || !supported) return Promise.resolve();
+    const pending = [];
+    filterCache.forEach((entry) => {
+      if (!entry.ready && entry.readyPromise) pending.push(entry.readyPromise);
+    });
+    if (!pending.length) {
+      return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    }
+    return Promise.all(pending).then(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+  }
+
   window.AuraLiquidGlass = {
     supported,
     sync,
     refreshTargets,
+    whenReady,
     destroyAll
   };
 })();

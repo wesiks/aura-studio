@@ -35,7 +35,7 @@
       const manifest = chrome.runtime.getManifest();
       if (manifest && manifest.version) return manifest.version;
     }
-    return "1.4.4";
+    return "1.4.5";
   }
 
   function isUpdateAvailable() {
@@ -167,6 +167,9 @@
     }
     if (window.AuraLiquidGlass) {
       window.AuraLiquidGlass.sync(glassStyle === "liquid" && cfg.enabled !== false, { glassBlur: app.glassBlur });
+    }
+    if (glassStyle !== "liquid" || cfg.enabled === false) {
+      document.body.classList.add("lg-ready");
     }
     try {
       const wp = cfg.wallpaper || {};
@@ -400,21 +403,34 @@
     renderTabsSection();
     syncControlsFromConfig();
 
-    await wallpaperPromise;
-    if (!gridsInitialized) {
-      gridsInitialized = true;
-      await renderAllWallpaperGrids();
-    }
-
-    await window.AuraWidgets.updateWeather(config, async (currentData) => {
+    const weatherPromise = window.AuraWidgets.updateWeather(config, async (currentData) => {
       config.weather.cachedData = currentData;
       config.weather.cachedAt = Date.now();
       await persist();
     });
 
-    if (window.AuraMusic) {
-      await window.AuraMusic.renderMusic(document.getElementById("music-player"), config);
+    const musicPromise = window.AuraMusic
+      ? window.AuraMusic.renderMusic(document.getElementById("music-player"), config)
+      : Promise.resolve();
+
+    await wallpaperPromise;
+    if (config.appearance && config.appearance.glassStyle === "liquid" && window.AuraLiquidGlass) {
+      await Promise.race([
+        window.AuraLiquidGlass.whenReady(),
+        new Promise((resolve) => setTimeout(resolve, 220))
+      ]);
+      document.body.classList.add("lg-ready");
+    } else {
+      document.body.classList.add("lg-ready");
     }
+
+    if (!gridsInitialized) {
+      gridsInitialized = true;
+      await renderAllWallpaperGrids();
+    }
+
+    await weatherPromise;
+    await musicPromise;
 
     if (
       !autoUpdateCheckedInSession &&
@@ -1348,7 +1364,10 @@
           window.AuraUI.closeSelectMenu();
         }
         window.AuraWidgets.closeWeatherPopover();
-        if (window.AuraMusic) window.AuraMusic.closeLauncherPopover();
+        if (window.AuraMusic) {
+          window.AuraMusic.closeLauncherPopover();
+          window.AuraMusic.collapseIsland();
+        }
         hideContextMenu();
         closeDrawer();
         closeTabModal();
