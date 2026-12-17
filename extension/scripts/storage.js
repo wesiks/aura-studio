@@ -40,6 +40,7 @@
       fontStyle: "editorial",
       density: "balanced",
       tone: "dark",
+      glassStyle: "matte",
       monoIcons: true,
       parallax: true,
       accent: "#d8c0a8",

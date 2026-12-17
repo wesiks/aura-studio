@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Aura Studio — Кастомный главный экран",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Эстетичный главный экран с живыми подсказками поиска, палитрой команд Ctrl+K, карточками сайтов и матовыми обоями.",
   "chrome_url_overrides": {
     "newtab": "newtab.html"

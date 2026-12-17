@@ -498,6 +498,7 @@
       const sel = rightTools.querySelector(".engine-select");
       if (sel) window.AuraUI.enhanceSelect(sel);
     }
+    if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
   }
 
   function normalizeUrl(rawUrl) {
@@ -574,6 +575,15 @@
   }
 
   let draggedTabId = null;
+
+  function syncTabOverflow(container) {
+    if (!container) return;
+    requestAnimationFrame(() => {
+      container.querySelectorAll(".tab-title, .tab-domain").forEach((el) => {
+        el.classList.toggle("is-clipped", el.scrollWidth > el.clientWidth + 1);
+      });
+    });
+  }
 
   function renderTabs(container, config, uiState, callbacks) {
     if (!config.widgets.tabs) {
@@ -701,6 +711,8 @@
     }
 
     container.appendChild(grid);
+    syncTabOverflow(grid);
+    if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
   }
 
   function decodeWeatherCode(code) {
@@ -743,6 +755,7 @@
     if (!config.widgets.weather) {
       weatherBtn.classList.add("hidden");
       closeWeatherPopover();
+      if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
       return null;
     }
 
@@ -753,6 +766,7 @@
       const info = decodeWeatherCode(cur.weather_code);
       const tempText = Number.isFinite(cur.temperature_2m) ? `${Math.round(cur.temperature_2m)}°C` : "—";
       weatherBtn.textContent = `${config.weather.city || "Москва"} · ${tempText} · ${info.label}`;
+      if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
     };
 
     const cached = config.weather.cachedData;
@@ -1132,6 +1146,7 @@
     renderClock,
     renderSearch,
     renderTabs,
+    syncTabOverflow,
     updateWeather,
     openWeatherPopover,
     closeWeatherPopover,

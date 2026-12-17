@@ -514,6 +514,7 @@
     pill.append(icon, label);
     pill.addEventListener("click", () => toggleLauncherPopover(pill));
     container.appendChild(pill);
+    if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
   }
 
   function renderActiveState(container, state) {
@@ -634,6 +635,7 @@
     }
 
     container.append(infoBtn, controls);
+    if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
   }
 
   async function refreshMusic() {
@@ -713,6 +715,7 @@
       closeLauncherPopover();
       container.classList.add("hidden");
       container.replaceChildren();
+      if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
       return;
     }
 

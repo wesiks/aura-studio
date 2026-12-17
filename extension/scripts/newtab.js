@@ -35,7 +35,7 @@
       const manifest = chrome.runtime.getManifest();
       if (manifest && manifest.version) return manifest.version;
     }
-    return "1.4.0";
+    return "1.4.1";
   }
 
   function isUpdateAvailable() {
@@ -146,6 +146,9 @@
     document.body.classList.toggle("density-balanced", density === "balanced");
     document.body.classList.toggle("density-expanded", density === "expanded");
 
+    const glassStyle = app.glassStyle === "liquid" ? "liquid" : "matte";
+    document.body.classList.toggle("glass-liquid", glassStyle === "liquid");
+
     document.body.classList.toggle("mono-icons", app.monoIcons !== false);
     document.body.classList.toggle("use-spotlight", app.parallax !== false);
 
@@ -159,6 +162,12 @@
     document.documentElement.style.setProperty("--glass-blur", `${app.glassBlur}px`);
     document.documentElement.style.setProperty("--glass-opacity", (app.glassOpacity / 100).toFixed(2));
     document.documentElement.style.setProperty("--radius", `${app.radius}px`);
+    if (window.AuraWidgets && typeof window.AuraWidgets.syncTabOverflow === "function") {
+      window.AuraWidgets.syncTabOverflow(document.getElementById("widget-tabs"));
+    }
+    if (window.AuraLiquidGlass) {
+      window.AuraLiquidGlass.sync(glassStyle === "liquid" && cfg.enabled !== false, { glassBlur: app.glassBlur });
+    }
   }
 
   function persist() {
@@ -322,6 +331,9 @@
     document.body.classList.toggle("aura-disabled", !isEnabled);
 
     if (!isEnabled) {
+      if (window.AuraLiquidGlass) {
+        window.AuraLiquidGlass.sync(false);
+      }
       if (window.AuraWallpapers && window.AuraWallpapers.stopAllMedia) {
         window.AuraWallpapers.stopAllMedia();
       }
@@ -432,6 +444,9 @@
     });
     document.querySelectorAll("#glass-tone-control .seg3-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.tone === config.appearance.tone);
+    });
+    document.querySelectorAll("#glass-style-control .seg3-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.glassStyle === (config.appearance.glassStyle === "liquid" ? "liquid" : "matte"));
     });
     document.querySelectorAll("#accent-swatches .swatch").forEach((sw) => {
       sw.style.background = sw.dataset.color;
@@ -1077,6 +1092,15 @@
     document.querySelectorAll("#glass-tone-control .seg3-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         config.appearance.tone = btn.dataset.tone;
+        await persist();
+        applyAppearance(config);
+        syncControlsFromConfig();
+      });
+    });
+
+    document.querySelectorAll("#glass-style-control .seg3-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        config.appearance.glassStyle = btn.dataset.glassStyle === "liquid" ? "liquid" : "matte";
         await persist();
         applyAppearance(config);
         syncControlsFromConfig();
