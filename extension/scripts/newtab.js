@@ -35,7 +35,7 @@
       const manifest = chrome.runtime.getManifest();
       if (manifest && manifest.version) return manifest.version;
     }
-    return "1.4.1";
+    return "1.4.2";
   }
 
   function isUpdateAvailable() {
