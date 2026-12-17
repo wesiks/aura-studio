@@ -308,8 +308,11 @@
     }
 
     if (wp.type === "url" && wp.url) {
-      const safeImgUrl = window.AuraStorage ? window.AuraStorage.safeHttpUrl(wp.url, "") : wp.url;
+      const safeImgUrl = window.AuraStorage
+        ? window.AuraStorage.safeHttpUrl(wp.url, "", { httpsOnly: true })
+        : "";
       if (safeImgUrl) {
+        imgEl.referrerPolicy = "no-referrer";
         imgEl.src = safeImgUrl;
         imgEl.classList.remove("hidden");
         gradEl.style.background = "#141210";

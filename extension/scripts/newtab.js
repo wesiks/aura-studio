@@ -1,12 +1,29 @@
 (function () {
   let config = null;
   let toastTimer = null;
-  let lastSavedJson = "";
+  let persistChain = Promise.resolve();
+  const recentSavedJsons = [];
+  let textPersistTimer = null;
   let gridsInitialized = false;
   const uiState = {
     editingTabs: false
   };
   const customThumbUrls = [];
+
+  const ALLOWED_WP_IMAGE_TYPES = new Set([
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "image/avif"
+  ]);
+  const ALLOWED_WP_VIDEO_TYPES = new Set([
+    "video/mp4",
+    "video/webm"
+  ]);
+  const MAX_IMAGE_WP_BYTES = 25 * 1024 * 1024;
+  const MAX_VIDEO_WP_BYTES = 80 * 1024 * 1024;
+  const MAX_IMPORT_JSON_BYTES = 2 * 1024 * 1024;
 
   function showToast(message) {
     const el = document.getElementById("toast");
@@ -54,9 +71,22 @@
     document.documentElement.style.setProperty("--radius", `${app.radius}px`);
   }
 
-  async function persist() {
-    lastSavedJson = JSON.stringify(config);
-    await window.AuraStorage.saveConfig(config);
+  function persist() {
+    const snapshot = structuredClone(config);
+    const json = JSON.stringify(snapshot);
+    recentSavedJsons.push(json);
+    if (recentSavedJsons.length > 16) recentSavedJsons.shift();
+    persistChain = persistChain
+      .then(() => window.AuraStorage.saveConfig(snapshot))
+      .catch(() => {});
+    return persistChain;
+  }
+
+  function scheduleTextPersist() {
+    clearTimeout(textPersistTimer);
+    textPersistTimer = setTimeout(() => {
+      persist();
+    }, 180);
   }
 
   function openCommand() {
@@ -397,7 +427,12 @@
     const mySeq = ++customGridSeq;
     const grid = document.getElementById("custom-wallpapers-grid");
 
-    const items = await window.AuraStorage.listCustomWallpapers();
+    let items = [];
+    try {
+      items = await window.AuraStorage.listCustomWallpapers();
+    } catch {
+      items = [];
+    }
     if (mySeq !== customGridSeq) return;
 
     while (customThumbUrls.length) {
@@ -408,14 +443,16 @@
     if (!items.length) return;
 
     items.forEach((item) => {
-      const isVideo = item.kind === "video" || (item.blob && item.blob.type && item.blob.type.startsWith("video/"));
-      const thumbUrl = isVideo ? "" : URL.createObjectURL(item.blob);
+      if (!item || !item.id) return;
+      const hasBlob = item.blob instanceof Blob;
+      const isVideo = item.kind === "video" || (hasBlob && item.blob.type && item.blob.type.startsWith("video/"));
+      const thumbUrl = !isVideo && hasBlob ? URL.createObjectURL(item.blob) : "";
       if (thumbUrl) customThumbUrls.push(thumbUrl);
 
       const card = document.createElement("div");
       const isActive = config.wallpaper.type === "custom" && config.wallpaper.id === item.id;
       card.className = `backdrop-thumb${isActive ? " active" : ""}`;
-      if (isVideo) {
+      if (isVideo || !thumbUrl) {
         card.style.background = "linear-gradient(145deg, #1b1917 0%, #2d2722 100%)";
       } else {
         card.style.backgroundImage = `url("${thumbUrl}")`;
@@ -439,7 +476,12 @@
       delBtn.title = "Удалить обои";
       delBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
-        await window.AuraStorage.deleteCustomWallpaper(item.id);
+        try {
+          await window.AuraStorage.deleteCustomWallpaper(item.id);
+        } catch {
+          showToast("Не удалось удалить обои");
+          return;
+        }
         if (config.wallpaper.type === "custom" && config.wallpaper.id === item.id) {
           config.wallpaper.type = "builtin";
           config.wallpaper.id = "travertine-courtyard";
@@ -635,18 +677,18 @@
       await persist();
       window.AuraWidgets.renderClock(document.getElementById("widget-clock"), config);
     });
-    document.getElementById("input-user-name").addEventListener("input", async (e) => {
-      config.clock.userName = e.target.value;
-      await persist();
+    document.getElementById("input-user-name").addEventListener("input", (e) => {
+      config.clock.userName = e.target.value.slice(0, 80);
       window.AuraWidgets.renderClock(document.getElementById("widget-clock"), config);
+      scheduleTextPersist();
     });
-    document.getElementById("input-custom-greeting").addEventListener("input", async (e) => {
-      config.clock.customGreeting = e.target.value;
+    document.getElementById("input-custom-greeting").addEventListener("input", (e) => {
+      config.clock.customGreeting = e.target.value.slice(0, 120);
       config.clock.greetingMode = "custom";
       document.getElementById("select-greeting-mode").value = "custom";
       if (window.AuraUI) window.AuraUI.syncEnhancedSelect(document.getElementById("select-greeting-mode"));
-      await persist();
       window.AuraWidgets.renderClock(document.getElementById("widget-clock"), config);
+      scheduleTextPersist();
     });
     document.getElementById("toggle-hero-big-clock").addEventListener("change", async (e) => {
       config.clock.showBigClock = e.target.checked;
@@ -731,25 +773,49 @@
     document.getElementById("input-wallpaper-file").addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
-      const isVideo = file.type && file.type.startsWith("video/");
+      const mime = (file.type || "").toLowerCase();
+      const lowerName = (file.name || "").toLowerCase();
+      const isAllowedVideo = ALLOWED_WP_VIDEO_TYPES.has(mime) || (!mime && /\.(mp4|webm)$/.test(lowerName));
+      const isAllowedImage = ALLOWED_WP_IMAGE_TYPES.has(mime) || (!mime && /\.(jpe?g|png|webp|gif|avif)$/.test(lowerName));
+      if (!isAllowedVideo && !isAllowedImage) {
+        e.target.value = "";
+        showToast("Поддерживаются только JPG, PNG, WebP, GIF, AVIF, MP4 и WebM");
+        return;
+      }
+      const maxBytes = isAllowedVideo ? MAX_VIDEO_WP_BYTES : MAX_IMAGE_WP_BYTES;
+      if (file.size > maxBytes) {
+        e.target.value = "";
+        showToast(isAllowedVideo ? "Видео не должно превышать 80 МБ" : "Изображение не должно превышать 25 МБ");
+        return;
+      }
       const id = `wp-${Date.now()}`;
-      await window.AuraStorage.saveCustomWallpaper({
-        id,
-        kind: isVideo ? "video" : "image",
-        name: (isVideo ? "▶ " : "") + file.name.replace(/\.[^/.]+$/, "").slice(0, 12),
-        blob: file
-      });
-      config.wallpaper.type = "custom";
-      config.wallpaper.id = id;
-      await persist();
-      await window.AuraWallpapers.applyWallpaper(config);
-      await renderAllWallpaperGrids();
-      e.target.value = "";
-      showToast(isVideo ? "Видео-обои загружены" : "Обои загружены");
+      try {
+        await window.AuraStorage.saveCustomWallpaper({
+          id,
+          kind: isAllowedVideo ? "video" : "image",
+          name: (isAllowedVideo ? "▶ " : "") + file.name.replace(/\.[^/.]+$/, "").slice(0, 12),
+          blob: file
+        });
+        config.wallpaper.type = "custom";
+        config.wallpaper.id = id;
+        await persist();
+        await window.AuraWallpapers.applyWallpaper(config);
+        await renderAllWallpaperGrids();
+        showToast(isAllowedVideo ? "Видео-обои загружены" : "Обои загружены");
+      } catch {
+        showToast("Не удалось сохранить обои");
+      } finally {
+        e.target.value = "";
+      }
     });
 
     document.getElementById("btn-clear-custom-wallpapers").addEventListener("click", async () => {
-      await window.AuraStorage.clearCustomWallpapers();
+      try {
+        await window.AuraStorage.clearCustomWallpapers();
+      } catch {
+        showToast("Не удалось очистить обои");
+        return;
+      }
       if (config.wallpaper.type === "custom") {
         config.wallpaper.type = "builtin";
         config.wallpaper.id = "travertine-courtyard";
@@ -762,9 +828,9 @@
 
     document.getElementById("btn-apply-wallpaper-url").addEventListener("click", async () => {
       const rawUrl = document.getElementById("input-wallpaper-url").value.trim();
-      const url = window.AuraStorage.safeHttpUrl(rawUrl, "");
+      const url = window.AuraStorage.safeHttpUrl(rawUrl, "", { httpsOnly: true });
       if (!url) {
-        showToast("Введите корректную ссылку http:// или https://");
+        showToast("Введите корректную ссылку https://");
         return;
       }
       config.wallpaper.type = "url";
@@ -889,9 +955,17 @@
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       try {
+        if (file.size > MAX_IMPORT_JSON_BYTES) {
+          throw new Error("Config file too large");
+        }
         const text = await file.text();
         const parsed = JSON.parse(text);
+        if (!window.AuraStorage.isPlainObject(parsed)) {
+          throw new Error("Invalid config root");
+        }
         config = window.AuraStorage.deepMerge(window.AuraStorage.DEFAULT_CONFIG, parsed);
+        config.weather.cachedAt = 0;
+        config.weather.cachedData = null;
         await persist();
         await renderAll();
         await renderAllWallpaperGrids();
@@ -917,9 +991,9 @@
       e.preventDefault();
       const id = document.getElementById("tab-edit-id").value;
       const url = window.AuraWidgets.normalizeUrl(document.getElementById("tab-input-url").value);
-      const title = document.getElementById("tab-input-title").value.trim();
-      const badge = document.getElementById("tab-input-badge").value.trim();
-      const color = document.getElementById("tab-input-color").value;
+      const title = document.getElementById("tab-input-title").value.trim().slice(0, 60) || "Сайт";
+      const badge = document.getElementById("tab-input-badge").value.trim().slice(0, 4);
+      const color = window.AuraStorage.sanitizeHexColor(document.getElementById("tab-input-color").value, "#27272a");
       const useFavicon = document.getElementById("tab-input-use-favicon").checked;
 
       if (id) {
@@ -991,8 +1065,13 @@
       chrome.storage.onChanged.addListener(async (changes, area) => {
         if (area === "local" && changes[window.AuraStorage.STORAGE_KEY]) {
           const incoming = changes[window.AuraStorage.STORAGE_KEY].newValue;
-          if (incoming && JSON.stringify(incoming) === lastSavedJson) {
-            return;
+          if (incoming) {
+            const incomingJson = JSON.stringify(incoming);
+            const matchIdx = recentSavedJsons.indexOf(incomingJson);
+            if (matchIdx !== -1) {
+              recentSavedJsons.splice(matchIdx, 1);
+              return;
+            }
           }
           config = await window.AuraStorage.loadConfig();
           await renderAll();

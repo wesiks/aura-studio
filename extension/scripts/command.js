@@ -144,12 +144,16 @@
   async function refreshResults(query) {
     const mySeq = ++cmdSeq;
     const q = (query || "").trim();
+    const local = buildLocalItems(q);
+    currentItems = local.slice(0, 14);
+    if (selectedIdx >= currentItems.length) selectedIdx = 0;
+    renderList();
+
     const [openTabs, bookmarks] = await Promise.all([
       queryOpenTabs(q),
       queryChromeBookmarks(q)
     ]);
     if (mySeq !== cmdSeq) return;
-    const local = buildLocalItems(q);
 
     currentItems = [...openTabs, ...local, ...bookmarks].slice(0, 14);
     if (selectedIdx >= currentItems.length) selectedIdx = 0;

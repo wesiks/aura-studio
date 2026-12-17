@@ -26,7 +26,11 @@
       const extNewtab = chrome.runtime.getURL("newtab.html");
       if (!isOn && (tab.url.startsWith(extNewtab) || tab.url.startsWith("chrome://newtab"))) {
         chrome.tabs.update(tab.id, { url: "chrome://new-tab-page" }, () => {
-          void chrome.runtime.lastError;
+          if (chrome.runtime.lastError) {
+            chrome.tabs.update(tab.id, { url: extNewtab }, () => {
+              void chrome.runtime.lastError;
+            });
+          }
         });
       } else if (isOn && tab.url.startsWith("chrome://new-tab-page")) {
         chrome.tabs.update(tab.id, { url: "chrome://newtab" }, () => {

@@ -90,10 +90,33 @@
     clockTimerId = setInterval(tick, 1000);
   }
 
+  function isIpv4Host(text) {
+    const match = text.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::\d{1,5})?(?:[/?#].*)?$/);
+    if (!match) return false;
+    return [match[1], match[2], match[3], match[4]].every((oct) => Number(oct) <= 255);
+  }
+
   function looksLikeUrl(text) {
     if (/\s/.test(text)) return false;
     if (/^https?:\/\//i.test(text)) return true;
-    return /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(text);
+    if (/^localhost(:\d{1,5})?([/?#].*)?$/i.test(text)) return true;
+    if (isIpv4Host(text)) return true;
+    return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(?:[a-z]{2,}|xn--[a-z0-9-]+)(:\d{1,5})?([/?#].*)?$/i.test(text);
+  }
+
+  function resolveTypedUrl(raw) {
+    if (!looksLikeUrl(raw)) return "";
+    const isLocalTarget = /^localhost(:\d{1,5})?([/?#].*)?$/i.test(raw) || isIpv4Host(raw);
+    const defaultProto = isLocalTarget ? "http://" : "https://";
+    const candidate = /^https?:\/\//i.test(raw) ? raw : `${defaultProto}${raw}`;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.href;
+      }
+    } catch {
+    }
+    return "";
   }
 
   async function fetchWebSuggestions(query, engineKey, signal) {
@@ -267,9 +290,9 @@
         if (onOpenCommand) onOpenCommand();
         return;
       }
-      if (looksLikeUrl(query)) {
-        const target = /^https?:\/\//i.test(query) ? query : `https://${query}`;
-        window.location.href = target;
+      const targetUrl = resolveTypedUrl(query);
+      if (targetUrl) {
+        window.location.href = targetUrl;
         return;
       }
       const engine = SEARCH_ENGINES[config.search.engine] || SEARCH_ENGINES.google;
@@ -371,22 +394,24 @@
         return;
       }
 
+      const typedUrl = resolveTypedUrl(q);
+      const isUrlOrScheme = Boolean(typedUrl) || /^[a-z][a-z0-9+.-]*:/i.test(q);
+
       const [browserMatches, webTerms] = await Promise.all([
         queryBrowserMatches(q, config),
-        fetchWebSuggestions(q, config.search.engine, abortCtrl.signal)
+        isUrlOrScheme ? Promise.resolve([]) : fetchWebSuggestions(q, config.search.engine, abortCtrl.signal)
       ]);
 
       if (mySeq !== reqSeq) return;
 
       const combined = [];
-      if (looksLikeUrl(q)) {
-        const target = /^https?:\/\//i.test(q) ? q : `https://${q}`;
+      if (typedUrl) {
         combined.push({
           kind: "url",
           title: q,
-          sub: target,
+          sub: typedUrl,
           badge: "Сайт",
-          url: target
+          url: typedUrl
         });
       }
 
@@ -411,6 +436,8 @@
 
     input.addEventListener("input", () => {
       originalQuery = input.value;
+      activeIdx = -1;
+      dropdown.querySelectorAll(".suggestion-row").forEach((r) => r.classList.remove("active"));
       clearTimeout(debounceTimer);
       if (!originalQuery.trim()) {
         suggestions = [];
@@ -494,11 +521,9 @@
     const candidates = [];
     try {
       const normalized = normalizeUrl(urlStr);
-      const parsed = new URL(normalized);
       if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id) {
         candidates.push(`${chrome.runtime.getURL("_favicon/")}?pageUrl=${encodeURIComponent(normalized)}&size=64`);
       }
-      candidates.push(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(parsed.hostname)}&sz=64`);
     } catch {
     }
     return candidates;
@@ -526,6 +551,7 @@
     const img = document.createElement("img");
     img.alt = "";
     img.draggable = false;
+    img.referrerPolicy = "no-referrer";
     img.src = candidates[idx];
 
     img.addEventListener("load", () => {
@@ -955,7 +981,12 @@
     pillBar.textContent = `${windStr}  ·  ${humStr}  ·  ${info.detail}`;
     pop.appendChild(pillBar);
 
-    if (bundle.hourly && Array.isArray(bundle.hourly.time)) {
+    if (
+      bundle.hourly &&
+      Array.isArray(bundle.hourly.time) &&
+      Array.isArray(bundle.hourly.weather_code) &&
+      Array.isArray(bundle.hourly.temperature_2m)
+    ) {
       const hrDiv = document.createElement("div");
       hrDiv.className = "wp-divider";
       pop.appendChild(hrDiv);
@@ -969,9 +1000,14 @@
       let startIdx = bundle.hourly.time.findIndex((t) => typeof t === "string" && t.slice(0, 13) >= cityNowIsoHour);
       if (startIdx < 0) startIdx = 0;
 
+      const maxHourlyLen = Math.min(
+        bundle.hourly.time.length,
+        bundle.hourly.weather_code.length,
+        bundle.hourly.temperature_2m.length
+      );
       for (let i = 0; i < 24; i++) {
         const idx = startIdx + i;
-        if (idx >= bundle.hourly.time.length) break;
+        if (idx >= maxHourlyLen) break;
         const tStr = bundle.hourly.time[idx];
         const hh = i === 0 ? "Сейчас" : (typeof tStr === "string" && tStr.length >= 16 ? tStr.slice(11, 16) : "");
         const hCode = bundle.hourly.weather_code[idx];
@@ -1027,7 +1063,13 @@
       pop.appendChild(hourlyRow);
     }
 
-    if (bundle.daily && Array.isArray(bundle.daily.time)) {
+    if (
+      bundle.daily &&
+      Array.isArray(bundle.daily.time) &&
+      Array.isArray(bundle.daily.temperature_2m_max) &&
+      Array.isArray(bundle.daily.temperature_2m_min) &&
+      Array.isArray(bundle.daily.weather_code)
+    ) {
       const dDiv = document.createElement("div");
       dDiv.className = "wp-divider";
       pop.appendChild(dDiv);
@@ -1036,11 +1078,20 @@
       dailyGrid.className = "wp-daily-grid";
 
       const weekdays = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
-      for (let d = 1; d <= 4 && d < bundle.daily.time.length; d++) {
-        const dateObj = new Date(bundle.daily.time[d] + "T12:00:00");
-        const dayName = weekdays[dateObj.getDay()];
-        const tMax = Math.round(bundle.daily.temperature_2m_max[d]);
-        const tMin = Math.round(bundle.daily.temperature_2m_min[d]);
+      const maxDailyLen = Math.min(
+        bundle.daily.time.length,
+        bundle.daily.temperature_2m_max.length,
+        bundle.daily.temperature_2m_min.length,
+        bundle.daily.weather_code.length
+      );
+      for (let d = 1; d <= 4 && d < maxDailyLen; d++) {
+        const dateStr = typeof bundle.daily.time[d] === "string" ? bundle.daily.time[d] : "";
+        const dateObj = new Date(`${dateStr}T12:00:00`);
+        const dayName = Number.isNaN(dateObj.getTime()) ? "—" : weekdays[dateObj.getDay()];
+        const rawMax = bundle.daily.temperature_2m_max[d];
+        const rawMin = bundle.daily.temperature_2m_min[d];
+        const tMax = Number.isFinite(rawMax) ? `${Math.round(rawMax)}°` : "—";
+        const tMin = Number.isFinite(rawMin) ? `${Math.round(rawMin)}°` : "—";
         const dCode = bundle.daily.weather_code[d];
 
         const cell = document.createElement("div");
@@ -1050,7 +1101,7 @@
         nameEl.textContent = dayName;
         const rangeEl = document.createElement("span");
         rangeEl.className = "wp-day-range";
-        rangeEl.textContent = `${tMax}°..${tMin}°`;
+        rangeEl.textContent = `${tMax}..${tMin}`;
         const iconEl = document.createElement("span");
         iconEl.className = "wp-day-icon";
         iconEl.innerHTML = getWeatherSvg(dCode, 18);
