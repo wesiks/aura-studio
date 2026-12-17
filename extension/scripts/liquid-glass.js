@@ -3,22 +3,22 @@
 
   const SVG_NS = "http://www.w3.org/2000/svg";
   const TARGET_SPECS = [
-    { selector: ".search-form", opts: { scale: -86, chroma: 5, border: 0.07, mapBlur: 12, blurBoost: 0 } },
-    { selector: ".corner-controls", opts: { scale: -58, chroma: 3, border: 0.09, mapBlur: 8, blurBoost: 0 } },
-    { selector: ".music-widget:not(.is-idle)", opts: { scale: -68, chroma: 4, border: 0.08, mapBlur: 9, blurBoost: 0 } },
-    { selector: ".music-idle-pill", opts: { scale: -52, chroma: 3, border: 0.09, mapBlur: 8, blurBoost: 0 } },
-    { selector: ".floating-weather:not(.hidden)", opts: { scale: -58, chroma: 3, border: 0.09, mapBlur: 8, blurBoost: 0 } },
-    { selector: ".tab-tile", opts: { scale: -72, chroma: 4, border: 0.08, mapBlur: 10, blurBoost: 0 } },
-    { selector: ".glass-panel:not(.hidden)", opts: { scale: -84, chroma: 5, border: 0.045, mapBlur: 14, blurBoost: 4 } },
-    { selector: ".toast:not(.hidden)", opts: { scale: -54, chroma: 3, border: 0.08, mapBlur: 8, blurBoost: 2 } }
+    { selector: ".search-form", opts: { scale: -108, chroma: 6, border: 0.08, mapBlur: 12 } },
+    { selector: ".corner-controls", opts: { scale: -72, chroma: 4, border: 0.10, mapBlur: 9 } },
+    { selector: ".music-widget:not(.is-idle)", opts: { scale: -84, chroma: 5, border: 0.09, mapBlur: 10 } },
+    { selector: ".music-idle-pill", opts: { scale: -72, chroma: 4, border: 0.10, mapBlur: 9 } },
+    { selector: ".floating-weather:not(.hidden)", opts: { scale: -72, chroma: 4, border: 0.10, mapBlur: 9 } },
+    { selector: ".tab-tile", opts: { scale: -92, chroma: 5, border: 0.08, mapBlur: 11 } },
+    { selector: ".glass-panel:not(.hidden)", opts: { scale: -116, chroma: 6, border: 0.065, mapBlur: 13 } },
+    { selector: ".toast:not(.hidden)", opts: { scale: -70, chroma: 4, border: 0.09, mapBlur: 8 } }
   ];
 
   let uid = 0;
   let svgHost = null;
   let svgDefs = null;
   let activeEnabled = false;
-  let activeBlurPx = 7;
-  let activeSaturate = 1.45;
+  let activeBlurPx = 3;
+  let activeSaturate = 1.55;
   let observer = null;
   let scheduledRaf = null;
   const filterCache = new Map();
@@ -77,9 +77,9 @@
     ctx.fillRect(0, 0, w, h);
 
     ctx.globalCompositeOperation = "source-over";
-    const inset = Math.min(28, border * Math.min(w, h));
+    const inset = Math.min(34, border * Math.min(w, h));
     ctx.filter = "blur(" + mapBlur + "px)";
-    ctx.fillStyle = "rgba(128,128,128,0.96)";
+    ctx.fillStyle = "rgba(128,128,128,0.95)";
     ctx.beginPath();
     ctx.roundRect(
       inset,
@@ -188,9 +188,8 @@
     }
   }
 
-  function applyBackdrop(el, filterId, o) {
-    const blurPx = activeBlurPx + (o.blurBoost || 0);
-    const val = (filterId ? "url(#" + filterId + ") " : "") + "blur(" + blurPx + "px) saturate(" + activeSaturate + ")";
+  function applyBackdrop(el, filterId) {
+    const val = (filterId ? "url(#" + filterId + ") " : "") + "blur(" + activeBlurPx + "px) saturate(" + activeSaturate + ")";
     el.style.backdropFilter = val;
     el.style.webkitBackdropFilter = val;
   }
@@ -219,7 +218,7 @@
           currentId = null;
         }
       }
-      applyBackdrop(el, currentId, o);
+      applyBackdrop(el, currentId);
     }
 
     function destroy() {
@@ -315,7 +314,7 @@
   function sync(enabled, opts) {
     activeEnabled = Boolean(enabled);
     if (opts && typeof opts.glassBlur === "number") {
-      activeBlurPx = Math.max(2, Math.min(12, Math.round(opts.glassBlur * 0.28 + 1)));
+      activeBlurPx = Math.max(1, Math.min(6, Math.round(opts.glassBlur * 0.14)));
     }
     if (!activeEnabled) {
       destroyAll();
