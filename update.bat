@@ -36,17 +36,50 @@ function Swap-Directory([string]$src, [string]$dst) {
   if ($normSrc -eq $normDst) { return }
   $newDir = $dst + '.new'
   $bakDir = $dst + '.bak'
-  if (Test-Path $newDir) { Remove-Item -Path $newDir -Recurse -Force }
-  if (Test-Path $bakDir) { Remove-Item -Path $bakDir -Recurse -Force }
-  Copy-Item -Path $src -Destination $newDir -Recurse -Force
-  if (Test-Path $dst) { Move-Item -Path $dst -Destination $bakDir -Force }
+  if (Test-Path -LiteralPath $newDir) { Remove-Item -LiteralPath $newDir -Recurse -Force }
+  if (Test-Path -LiteralPath $bakDir) { Remove-Item -LiteralPath $bakDir -Recurse -Force }
+  Copy-Item -LiteralPath $src -Destination $newDir -Recurse -Force
+  if (Test-Path -LiteralPath $dst) { Move-Item -LiteralPath $dst -Destination $bakDir -Force }
   try {
-    Move-Item -Path $newDir -Destination $dst -Force
-    if (Test-Path $bakDir) { Remove-Item -Path $bakDir -Recurse -Force -ErrorAction SilentlyContinue }
+    Move-Item -LiteralPath $newDir -Destination $dst -Force
+    if (Test-Path -LiteralPath $bakDir) { Remove-Item -LiteralPath $bakDir -Recurse -Force -ErrorAction SilentlyContinue }
   } catch {
-    if ((-not (Test-Path $dst)) -and (Test-Path $bakDir)) { Move-Item -Path $bakDir -Destination $dst -Force }
+    if ((-not (Test-Path -LiteralPath $dst)) -and (Test-Path -LiteralPath $bakDir)) { Move-Item -LiteralPath $bakDir -Destination $dst -Force }
     throw
   }
+}
+
+function Find-BrowserExtensionDirs {
+  $found = New-Object System.Collections.Generic.List[string]
+  $roots = @(
+    (Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data'),
+    (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data'),
+    (Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\User Data'),
+    (Join-Path $env:LOCALAPPDATA 'Yandex\YandexBrowser\User Data')
+  )
+  foreach ($uRoot in $roots) {
+    if (-not (Test-Path $uRoot)) { continue }
+    $prefFiles = Get-ChildItem -Path $uRoot -Filter 'Preferences' -Recurse -Depth 2 -ErrorAction SilentlyContinue
+    foreach ($pf in $prefFiles) {
+      try {
+        $json = Get-Content -LiteralPath $pf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+        $exts = $json.extensions.settings
+        if (-not $exts) { continue }
+        foreach ($prop in $exts.PSObject.Properties) {
+          $entry = $prop.Value
+          if (-not $entry -or -not $entry.path) { continue }
+          $p = [string]$entry.path
+          $name = if ($entry.manifest -and $entry.manifest.name) { [string]$entry.manifest.name } else { '' }
+          $nt = if ($entry.manifest -and $entry.manifest.chrome_url_overrides -and $entry.manifest.chrome_url_overrides.newtab) { [string]$entry.manifest.chrome_url_overrides.newtab } else { '' }
+          if (($name -like '*Aura Studio*' -and ($nt -eq 'newtab.html' -or -not $nt)) -and (Test-Path -LiteralPath (Join-Path $p 'manifest.json'))) {
+            $norm = [IO.Path]::GetFullPath($p).TrimEnd('\')
+            if (-not $found.Contains($norm)) { $found.Add($norm) }
+          }
+        }
+      } catch {}
+    }
+  }
+  return $found
 }
 
 try {
@@ -68,11 +101,11 @@ try {
     $extStage = Join-Path $tmpDir 'ext-stage'
     Write-Host ('Загрузка ' + $extAsset.name + '...')
     Invoke-WebRequest -Uri $dlUrl -OutFile $extZip -UseBasicParsing -TimeoutSec 60
-    Expand-Archive -Path $extZip -DestinationPath $extStage -Force
+    Expand-Archive -LiteralPath $extZip -DestinationPath $extStage -Force
     $candidateExt = Join-Path $extStage 'extension'
-    if (-not (Test-Path (Join-Path $candidateExt 'manifest.json'))) { $candidateExt = $extStage }
-    if (-not (Test-Path (Join-Path $candidateExt 'manifest.json'))) { throw 'В архиве отсутствует manifest.json.' }
-    $null = Get-Content (Join-Path $candidateExt 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (-not (Test-Path -LiteralPath (Join-Path $candidateExt 'manifest.json'))) { $candidateExt = $extStage }
+    if (-not (Test-Path -LiteralPath (Join-Path $candidateExt 'manifest.json'))) { throw 'В архиве отсутствует manifest.json.' }
+    $null = Get-Content -LiteralPath (Join-Path $candidateExt 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $extSource = $candidateExt
     $themeAsset = $rel.assets | Where-Object { $_.name -like 'aura-studio-theme-matte-dark-*.zip' } | Select-Object -First 1
     if ($themeAsset) {
@@ -81,39 +114,49 @@ try {
         $tZip = Join-Path $tmpDir 'theme.zip'
         $tStage = Join-Path $tmpDir 'theme-stage'
         Invoke-WebRequest -Uri $tUrl -OutFile $tZip -UseBasicParsing -TimeoutSec 30
-        Expand-Archive -Path $tZip -DestinationPath $tStage -Force
+        Expand-Archive -LiteralPath $tZip -DestinationPath $tStage -Force
         $candidateTheme = Join-Path $tStage 'theme-matte-dark'
-        if (Test-Path (Join-Path $candidateTheme 'manifest.json')) { $themeSource = $candidateTheme }
+        if (Test-Path -LiteralPath (Join-Path $candidateTheme 'manifest.json')) { $themeSource = $candidateTheme }
       }
     }
   } catch {
-    if (Test-Path (Join-Path $localExt 'manifest.json')) {
+    if (Test-Path -LiteralPath (Join-Path $localExt 'manifest.json')) {
       Write-Host ('Не удалось скачать с GitHub, используется локальная папка: ' + $localExt)
-      $null = Get-Content (Join-Path $localExt 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+      $null = Get-Content -LiteralPath (Join-Path $localExt 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
       $extSource = $localExt
-      if (Test-Path (Join-Path $localTheme 'manifest.json')) { $themeSource = $localTheme }
+      if (Test-Path -LiteralPath (Join-Path $localTheme 'manifest.json')) { $themeSource = $localTheme }
     } else {
       throw
     }
   }
 
+  $updatedDirs = New-Object System.Collections.Generic.List[string]
+  if ($env:TARGET_ROOT -eq (Join-Path $env:LOCALAPPDATA 'AuraStudio')) {
+    $detected = Find-BrowserExtensionDirs
+    foreach ($d in $detected) {
+      Swap-Directory $extSource $d
+      $updatedDirs.Add($d)
+    }
+  }
+
   Swap-Directory $extSource $targetExt
+  if (-not $updatedDirs.Contains(([IO.Path]::GetFullPath($targetExt).TrimEnd('\')))) {
+    $updatedDirs.Add($targetExt)
+  }
   if ($themeSource) { Swap-Directory $themeSource $targetTheme }
 
-  if (Test-Path $selfPath) {
+  if (Test-Path -LiteralPath $selfPath) {
     $normSelf = [IO.Path]::GetFullPath($selfPath)
     $normBat = [IO.Path]::GetFullPath($targetBat)
-    if ($normSelf -ine $normBat) { Copy-Item -Path $selfPath -Destination $targetBat -Force }
+    if ($normSelf -ine $normBat) { Copy-Item -LiteralPath $selfPath -Destination $targetBat -Force }
   }
 
   Write-Host ''
-  Write-Host ('Готово! Aura Studio (' + $versionLabel + ') обновлена в папке:')
-  Write-Host ('  ' + $targetExt)
+  Write-Host ('Готово! Aura Studio (' + $versionLabel + ') обновлена в:')
+  foreach ($u in $updatedDirs) { Write-Host ('  ' + $u) }
   Write-Host ''
-  Write-Host 'Если расширение уже было загружено из этой папки:'
-  Write-Host '  откройте chrome://extensions и нажмите значок обновления на карточке Aura Studio.'
-  Write-Host 'Если ставите впервые:'
-  Write-Host '  включите Режим разработчика -> Загрузить распакованное расширение -> выберите папку выше.'
+  Write-Host 'Теперь откройте Настройки Aura Studio -> Обновления и нажмите «Применить (↻)»'
+  Write-Host 'или нажмите значок ↻ в chrome://extensions.'
 } finally {
-  if (Test-Path $tmpDir) { Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath $tmpDir) { Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
 }

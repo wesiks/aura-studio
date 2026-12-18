@@ -62,8 +62,8 @@
     if (!btn) return;
     const currentVersion =
       typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest
-        ? (chrome.runtime.getManifest().version || "1.4.5")
-        : "1.4.5";
+        ? (chrome.runtime.getManifest().version || "1.4.6")
+        : "1.4.6";
     const latest = cfg.updates && cfg.updates.latestVersion ? cfg.updates.latestVersion : "";
     if (latest && window.AuraStorage.compareSemver(latest, currentVersion) > 0) {
       btn.textContent = `Доступна v${latest} · Обновить`;

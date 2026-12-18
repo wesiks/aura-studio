@@ -146,6 +146,7 @@
   const ALLOWED_FONTS = new Set(["editorial", "modern", "classic"]);
   const ALLOWED_DENSITIES = new Set(["compact", "balanced", "expanded"]);
   const ALLOWED_TONES = new Set(["dark", "light"]);
+  const ALLOWED_GLASS_STYLES = new Set(["matte", "liquid"]);
   const ALLOWED_WP_TYPES = new Set(["builtin", "live", "custom", "url"]);
 
   function sanitizeWeatherCache(raw) {
@@ -242,6 +243,7 @@
       if (!ALLOWED_FONTS.has(out.appearance.fontStyle)) out.appearance.fontStyle = DEFAULT_CONFIG.appearance.fontStyle;
       if (!ALLOWED_DENSITIES.has(out.appearance.density)) out.appearance.density = DEFAULT_CONFIG.appearance.density;
       if (!ALLOWED_TONES.has(out.appearance.tone)) out.appearance.tone = DEFAULT_CONFIG.appearance.tone;
+      if (!ALLOWED_GLASS_STYLES.has(out.appearance.glassStyle)) out.appearance.glassStyle = DEFAULT_CONFIG.appearance.glassStyle;
       out.appearance.accent = sanitizeHexColor(out.appearance.accent, DEFAULT_CONFIG.appearance.accent);
       out.appearance.glassBlur = clampNum(out.appearance.glassBlur, 0, 36, DEFAULT_CONFIG.appearance.glassBlur);
       out.appearance.glassOpacity = clampNum(out.appearance.glassOpacity, 8, 80, DEFAULT_CONFIG.appearance.glassOpacity);
@@ -305,9 +307,11 @@
 
   const DB_NAME = "aura_wallpapers_db";
   const STORE_NAME = "custom_wallpapers";
+  let dbPromise = null;
 
   function openDB() {
-    return new Promise((resolve, reject) => {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => {
         const db = req.result;
@@ -315,9 +319,24 @@
           db.createObjectStore(STORE_NAME, { keyPath: "id" });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => { dbPromise = null; };
+        db.onversionchange = () => {
+          dbPromise = null;
+          db.close();
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        reject(req.error);
+      };
+      req.onblocked = () => {
+        dbPromise = null;
+      };
     });
+    return dbPromise;
   }
 
   async function listCustomWallpapers() {

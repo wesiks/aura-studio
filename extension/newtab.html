@@ -76,7 +76,10 @@
 
   <aside id="settings-drawer" class="settings-drawer glass-panel hidden" aria-label="Настройка страницы">
     <div class="drawer-header">
-      <h2 class="drawer-title">Настройка страницы</h2>
+      <div class="drawer-title-wrap">
+        <h2 class="drawer-title">Настройка страницы</h2>
+        <span class="beta-badge">beta</span>
+      </div>
       <button id="close-settings-btn" class="drawer-close-btn" type="button" aria-label="Закрыть настройки">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
           <path d="M18 6L6 18M6 6l12 12"/>
@@ -115,17 +118,17 @@
           <div class="inline-sliders">
             <label class="inline-slider-row">
               <span class="slider-name">Затемнение</span>
-              <input type="range" id="range-bg-dim" min="0" max="80" step="1">
+              <input type="range" id="range-bg-dim" min="0" max="80" step="any">
               <span id="val-bg-dim" class="slider-val">18%</span>
             </label>
             <label class="inline-slider-row">
               <span class="slider-name">Размытие</span>
-              <input type="range" id="range-bg-blur" min="0" max="40" step="1">
+              <input type="range" id="range-bg-blur" min="0" max="40" step="any">
               <span id="val-bg-blur" class="slider-val">0%</span>
             </label>
             <label class="inline-slider-row">
               <span class="slider-name">Плёночное зерно</span>
-              <input type="range" id="range-bg-grain" min="0" max="45" step="1">
+              <input type="range" id="range-bg-grain" min="0" max="45" step="any">
               <span id="val-bg-grain" class="slider-val">12%</span>
             </label>
           </div>
@@ -213,24 +216,24 @@
             <span class="prop-label">Стиль стекла</span>
             <div class="segmented-2" id="glass-style-control">
               <button type="button" data-glass-style="matte" class="seg3-btn active">Матовое</button>
-              <button type="button" data-glass-style="liquid" class="seg3-btn">Жидкое</button>
+              <button type="button" data-glass-style="liquid" class="seg3-btn">Жидкое (beta)</button>
             </div>
           </div>
 
           <div class="inline-sliders">
             <label class="inline-slider-row">
               <span class="slider-name">Размытие стекла</span>
-              <input type="range" id="range-glass-blur" min="0" max="36" step="1">
+              <input type="range" id="range-glass-blur" min="0" max="36" step="any">
               <span id="val-glass-blur" class="slider-val">22px</span>
             </label>
             <label class="inline-slider-row">
               <span class="slider-name">Плотность дымки</span>
-              <input type="range" id="range-glass-opacity" min="8" max="80" step="1">
+              <input type="range" id="range-glass-opacity" min="8" max="80" step="any">
               <span id="val-glass-opacity" class="slider-val">46%</span>
             </label>
             <label class="inline-slider-row">
               <span class="slider-name">Скругление углов</span>
-              <input type="range" id="range-radius" min="4" max="28" step="1">
+              <input type="range" id="range-radius" min="4" max="28" step="any">
               <span id="val-radius" class="slider-val">14px</span>
             </label>
           </div>
@@ -342,9 +345,10 @@
           <div class="backup-actions mt-8">
             <button id="btn-check-updates" class="inline-action-btn" type="button">Проверить сейчас</button>
             <button id="btn-open-release" class="inline-action-btn hidden" type="button">Открыть релиз</button>
-            <button id="btn-copy-update-path" class="inline-action-btn" type="button">Путь к update.bat</button>
+            <button id="btn-copy-update-path" class="inline-action-btn" type="button">Команда Win+R</button>
+            <button id="btn-reload-extension" class="inline-action-btn" type="button">Перезагрузить ↻</button>
           </div>
-          <p class="hint-text mt-6">Для обновления без потери настроек и обоев запустите update.bat и нажмите ↻ на карточке Aura Studio в chrome://extensions.</p>
+          <p class="hint-text mt-6">update.bat сам найдёт папку расширения в браузере и обновит файлы без сброса настроек. После этого нажмите «Перезагрузить ↻».</p>
         </section>
 
         <div class="pref-divider"></div>

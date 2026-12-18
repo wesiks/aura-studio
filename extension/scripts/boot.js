@@ -33,7 +33,7 @@
     if (isLiquid && snap.enabled !== false) {
       setTimeout(() => {
         if (document.body) document.body.classList.add("lg-ready");
-      }, 320);
+      }, 1400);
     }
     body.classList.toggle("mono-icons", snap.monoIcons !== false);
     body.classList.toggle("use-spotlight", snap.parallax !== false);

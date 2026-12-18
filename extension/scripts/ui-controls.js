@@ -49,18 +49,178 @@
     };
   }
 
+  function prefersReducedMotion() {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function showEl(el) {
+    if (!el) return;
+    if (el._auraHideTimer) {
+      clearTimeout(el._auraHideTimer);
+      el._auraHideTimer = null;
+    }
+    el.classList.remove("is-closing");
+    el.classList.remove("hidden");
+  }
+
+  function hideEl(el, durationMs, onDone) {
+    if (!el) {
+      if (onDone) onDone();
+      return;
+    }
+    if (el._auraHideTimer) {
+      clearTimeout(el._auraHideTimer);
+      el._auraHideTimer = null;
+    }
+    if (el.classList.contains("hidden")) {
+      el.classList.remove("is-closing");
+      if (onDone) onDone();
+      return;
+    }
+    const ms = prefersReducedMotion() ? 0 : (typeof durationMs === "number" ? durationMs : 190);
+    if (ms <= 0) {
+      el.classList.remove("is-closing");
+      el.classList.add("hidden");
+      if (onDone) onDone();
+      return;
+    }
+    el.classList.add("is-closing");
+    el._auraHideTimer = setTimeout(() => {
+      el._auraHideTimer = null;
+      el.classList.remove("is-closing");
+      el.classList.add("hidden");
+      if (onDone) onDone();
+    }, ms);
+  }
+
+  function syncSlidingIndicator(containerEl, activeSelector) {
+    if (!containerEl) return;
+    const active = containerEl.querySelector(activeSelector || ".active");
+    let slider = containerEl.querySelector(":scope > .seg-slider");
+    if (!slider) {
+      slider = document.createElement("span");
+      slider.className = "seg-slider";
+      slider.setAttribute("aria-hidden", "true");
+      containerEl.prepend(slider);
+      containerEl.classList.add("has-seg-slider");
+    }
+    if (!active || active.offsetWidth <= 0) {
+      slider.style.opacity = "0";
+      return;
+    }
+    const hasPrev = Boolean(containerEl.dataset.sliderInit);
+    if (!hasPrev) {
+      slider.style.transition = "none";
+    }
+    slider.style.opacity = "1";
+    slider.style.width = `${active.offsetWidth}px`;
+    slider.style.height = `${active.offsetHeight}px`;
+    slider.style.transform = `translate3d(${active.offsetLeft}px, ${active.offsetTop}px, 0)`;
+    if (!hasPrev) {
+      void slider.offsetWidth;
+      slider.style.transition = "";
+      containerEl.dataset.sliderInit = "1";
+    }
+  }
+
+  function enhanceRangeSlider(inputEl) {
+    if (!inputEl || inputEl.dataset.smoothRange === "1") return;
+    inputEl.dataset.smoothRange = "1";
+    let animRaf = 0;
+    let commitTimer = null;
+    let targetVal = Number(inputEl.value || 0);
+
+    function cancelAnim() {
+      if (animRaf) {
+        cancelAnimationFrame(animRaf);
+        animRaf = 0;
+      }
+      if (commitTimer) {
+        clearTimeout(commitTimer);
+        commitTimer = null;
+      }
+    }
+
+    function animateTo(nextTarget) {
+      const min = Number(inputEl.min || 0);
+      const max = Number(inputEl.max || 100);
+      targetVal = clamp(nextTarget, min, max);
+      const startVal = Number(inputEl.value || 0);
+      const startTime = performance.now();
+      const dur = prefersReducedMotion() ? 0 : 150;
+      cancelAnim();
+      if (dur <= 0) {
+        if (!inputEl.isConnected) return;
+        inputEl.value = String(targetVal);
+        inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        commitTimer = setTimeout(() => {
+          commitTimer = null;
+          if (inputEl.isConnected) inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+        }, 90);
+        return;
+      }
+      function step(now) {
+        if (!inputEl.isConnected) {
+          animRaf = 0;
+          return;
+        }
+        const t = Math.min(1, (now - startTime) / dur);
+        const eased = 1 - Math.pow(1 - t, 3);
+        const val = startVal + (targetVal - startVal) * eased;
+        inputEl.value = String(val);
+        inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        if (t < 1) {
+          animRaf = requestAnimationFrame(step);
+        } else {
+          animRaf = 0;
+          clearTimeout(commitTimer);
+          commitTimer = setTimeout(() => {
+            commitTimer = null;
+            if (inputEl.isConnected) inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+          }, 120);
+        }
+      }
+      animRaf = requestAnimationFrame(step);
+    }
+
+    inputEl.addEventListener("pointerdown", () => {
+      cancelAnim();
+      targetVal = Number(inputEl.value || 0);
+    });
+
+    inputEl.addEventListener("wheel", (e) => {
+      if (Math.abs(e.deltaY) < 0.5 && Math.abs(e.deltaX) < 0.5) return;
+      e.preventDefault();
+      const min = Number(inputEl.min || 0);
+      const max = Number(inputEl.max || 100);
+      const span = Math.max(1, max - min);
+      const dir = (e.deltaY || e.deltaX) < 0 ? 1 : -1;
+      const base = animRaf ? targetVal : Number(inputEl.value || 0);
+      animateTo(base + dir * (span * 0.04));
+    }, { passive: false });
+  }
+
   let activePickerEl = null;
   let activeCleanup = null;
 
   function closeColorPicker() {
+    let closed = false;
     if (activePickerEl) {
-      activePickerEl.remove();
+      closed = true;
+      const target = activePickerEl;
       activePickerEl = null;
+      if (prefersReducedMotion()) {
+        target.remove();
+      } else {
+        target.classList.add("is-closing");
+        setTimeout(() => target.remove(), 170);
+      }
     }
     if (activeCleanup) {
       activeCleanup();
       activeCleanup = null;
     }
+    return closed;
   }
 
   function openColorPicker({ anchorEl, initialColor, onInput, onChange }) {
@@ -263,19 +423,28 @@
   let activeSelectCleanup = null;
 
   function closeSelectMenu(restoreFocus) {
+    let closed = false;
     if (activeSelectMenu) {
-      const owner = activeSelectMenu._ownerSelect;
+      closed = true;
+      const target = activeSelectMenu;
+      activeSelectMenu = null;
+      const owner = target._ownerSelect;
       if (owner && owner._auraTrigger) {
         owner._auraTrigger.setAttribute("aria-expanded", "false");
         if (restoreFocus) owner._auraTrigger.focus();
       }
-      activeSelectMenu.remove();
-      activeSelectMenu = null;
+      if (prefersReducedMotion()) {
+        target.remove();
+      } else {
+        target.classList.add("is-closing");
+        setTimeout(() => target.remove(), 170);
+      }
     }
     if (activeSelectCleanup) {
       activeSelectCleanup();
       activeSelectCleanup = null;
     }
+    return closed;
   }
 
   function enhanceSelect(selectEl) {
@@ -366,12 +535,13 @@
     activeSelectMenu = menu;
 
     const r = trigger.getBoundingClientRect();
-    const mr = menu.getBoundingClientRect();
-    let left = r.left;
-    let top = r.bottom + 6;
     const width = Math.max(r.width, 150);
     menu.style.minWidth = `${width}px`;
-    if (left + width > window.innerWidth - 12) left = window.innerWidth - width - 12;
+    const mr = menu.getBoundingClientRect();
+    const menuWidth = Math.max(width, mr.width);
+    let left = r.left;
+    let top = r.bottom + 6;
+    if (left + menuWidth > window.innerWidth - 12) left = window.innerWidth - menuWidth - 12;
     if (top + mr.height > window.innerHeight - 12) top = Math.max(12, r.top - mr.height - 6);
     menu.style.left = `${Math.max(12, left)}px`;
     menu.style.top = `${top}px`;
@@ -415,6 +585,10 @@
     closeColorPicker,
     enhanceSelect,
     syncEnhancedSelect,
-    closeSelectMenu
+    closeSelectMenu,
+    showEl,
+    hideEl,
+    syncSlidingIndicator,
+    enhanceRangeSlider
   };
 })();

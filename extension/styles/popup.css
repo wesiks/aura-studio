@@ -83,13 +83,17 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .gear-btn:hover {
   background: var(--surface-hover);
   border-color: var(--border-strong);
   color: var(--text-primary);
+}
+
+.gear-btn:active {
+  transform: scale(0.91);
 }
 
 .power-card {
@@ -123,7 +127,11 @@ body {
   align-items: center;
   justify-content: flex-start;
   cursor: pointer;
-  transition: background 0.25s ease, border-color 0.25s ease;
+  transition: background 0.25s ease, border-color 0.25s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.power-pill:active {
+  transform: scale(0.95);
 }
 
 .power-pill.is-off {
@@ -211,10 +219,15 @@ body {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .popup-update-btn:hover {
   background: rgba(var(--accent-rgb), 0.26);
+}
+
+.popup-update-btn:active {
+  transform: scale(0.96);
 }
 
 .hidden {
@@ -224,7 +237,13 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .gear-btn,
   .power-pill,
-  .power-pill-orb {
+  .power-pill-orb,
+  .popup-update-btn {
     transition-duration: 0.08s;
+  }
+  .gear-btn:active,
+  .power-pill:active,
+  .popup-update-btn:active {
+    transform: none;
   }
 }

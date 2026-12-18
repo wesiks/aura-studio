@@ -8,9 +8,16 @@
     ctx = context;
     isOpen = true;
     selectedIdx = 0;
-    document.getElementById("backdrop").classList.remove("hidden");
+    const backdrop = document.getElementById("backdrop");
     const el = document.getElementById("cmd-palette");
-    el.classList.remove("hidden");
+    if (window.AuraUI) {
+      window.AuraUI.showEl(backdrop);
+      window.AuraUI.showEl(el);
+    } else {
+      backdrop.classList.remove("hidden");
+      el.classList.remove("hidden");
+    }
+    if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
     const input = document.getElementById("cmd-input");
     input.value = "";
     input.focus();
@@ -20,7 +27,9 @@
   function closePalette() {
     if (!isOpen) return;
     isOpen = false;
-    document.getElementById("cmd-palette").classList.add("hidden");
+    const el = document.getElementById("cmd-palette");
+    if (window.AuraUI) window.AuraUI.hideEl(el, 200);
+    else el.classList.add("hidden");
     if (ctx && ctx.onClose) ctx.onClose();
   }
 

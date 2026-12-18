@@ -327,6 +327,7 @@
       videoEl.pause();
       videoEl.classList.add("hidden");
       videoEl.removeAttribute("src");
+      videoEl.load();
     }
 
     if (wp.type === "custom" && wp.id) {
@@ -404,6 +405,7 @@
       videoEl.pause();
       videoEl.classList.add("hidden");
       videoEl.removeAttribute("src");
+      videoEl.load();
     }
   }
 

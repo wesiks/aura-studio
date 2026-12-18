@@ -45,6 +45,7 @@
     heroContainer.replaceChildren(dateLabel, greetEl, bigClockEl);
 
     function tick() {
+      if (document.hidden) return;
       const now = new Date();
       const timeStr = now.toLocaleTimeString("ru-RU", {
         hour: "2-digit",
@@ -309,7 +310,8 @@
     }
 
     function closeDropdown() {
-      dropdown.classList.add("hidden");
+      if (window.AuraUI) window.AuraUI.hideEl(dropdown, 170);
+      else dropdown.classList.add("hidden");
       form.classList.remove("has-suggestions");
       activeIdx = -1;
     }
@@ -378,7 +380,8 @@
         dropdown.appendChild(btn);
       });
 
-      dropdown.classList.remove("hidden");
+      if (window.AuraUI) window.AuraUI.showEl(dropdown);
+      else dropdown.classList.remove("hidden");
       form.classList.add("has-suggestions");
       if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
     }
@@ -450,7 +453,8 @@
 
     input.addEventListener("focus", () => {
       if (input.value.trim() && suggestions.length) {
-        dropdown.classList.remove("hidden");
+        if (window.AuraUI) window.AuraUI.showEl(dropdown);
+        else dropdown.classList.remove("hidden");
         form.classList.add("has-suggestions");
       } else if (input.value.trim()) {
         originalQuery = input.value;
@@ -519,13 +523,90 @@
     }
   }
 
+  let defaultFaviconProbePromise = null;
+
+  function sampleImgPixels16(img) {
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 16;
+      canvas.height = 16;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, 16, 16);
+      ctx.drawImage(img, 0, 0, 16, 16);
+      return ctx.getImageData(0, 0, 16, 16).data;
+    } catch {
+      return null;
+    }
+  }
+
+  function getDefaultChromeFaviconPixels() {
+    if (defaultFaviconProbePromise) return defaultFaviconProbePromise;
+    if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.id) {
+      defaultFaviconProbePromise = Promise.resolve(null);
+      return defaultFaviconProbePromise;
+    }
+    defaultFaviconProbePromise = new Promise((resolve) => {
+      const probe = new Image();
+      probe.onload = () => resolve(sampleImgPixels16(probe));
+      probe.onerror = () => resolve(null);
+      probe.src = `${chrome.runtime.getURL("_favicon/")}?pageUrl=${encodeURIComponent("https://aura-missing-probe.invalid/")}&size=64`;
+    });
+    return defaultFaviconProbePromise;
+  }
+
+  async function isDefaultChromeFavicon(img) {
+    const probePixels = await getDefaultChromeFaviconPixels();
+    if (!probePixels) return false;
+    const imgPixels = sampleImgPixels16(img);
+    if (!imgPixels || imgPixels.length !== probePixels.length) return false;
+    let matches = 0;
+    const total = imgPixels.length / 4;
+    for (let i = 0; i < imgPixels.length; i += 4) {
+      if (
+        Math.abs(imgPixels[i] - probePixels[i]) <= 4 &&
+        Math.abs(imgPixels[i + 1] - probePixels[i + 1]) <= 4 &&
+        Math.abs(imgPixels[i + 2] - probePixels[i + 2]) <= 4 &&
+        Math.abs(imgPixels[i + 3] - probePixels[i + 3]) <= 8
+      ) {
+        matches += 1;
+      }
+    }
+    return matches / total >= 0.96;
+  }
+
   function getFaviconCandidates(urlStr) {
     const candidates = [];
+    const seen = new Set();
+    function push(url, isChromeFavicon) {
+      if (!url || seen.has(url)) return;
+      seen.add(url);
+      candidates.push({ url, isChromeFavicon });
+    }
     try {
       const normalized = normalizeUrl(urlStr);
+      const parsed = new URL(normalized);
       if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id) {
-        candidates.push(`${chrome.runtime.getURL("_favicon/")}?pageUrl=${encodeURIComponent(normalized)}&size=64`);
+        const base = chrome.runtime.getURL("_favicon/");
+        push(`${base}?pageUrl=${encodeURIComponent(normalized)}&size=64`, true);
+        const rootUrl = `${parsed.origin}/`;
+        if (rootUrl !== normalized) {
+          push(`${base}?pageUrl=${encodeURIComponent(rootUrl)}&size=64`, true);
+        }
+        const host = parsed.hostname.toLowerCase();
+        if (host.startsWith("www.")) {
+          push(`${base}?pageUrl=${encodeURIComponent(`${parsed.protocol}//${host.slice(4)}/`)}&size=64`, true);
+        } else if (host.includes(".")) {
+          push(`${base}?pageUrl=${encodeURIComponent(`${parsed.protocol}//www.${host}/`)}&size=64`, true);
+        }
       }
+      const lowerHost = parsed.hostname.toLowerCase();
+      const isLocalOrIp = lowerHost === "localhost" || isIpv4Host(lowerHost) || !lowerHost.includes(".");
+      if (!isLocalOrIp) {
+        push(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(parsed.hostname)}&sz=64`, false);
+        push(`https://icons.duckduckgo.com/ip3/${encodeURIComponent(parsed.hostname)}.ico`, false);
+      }
+      push(`${parsed.origin}/favicon.ico`, false);
     } catch {
     }
     return candidates;
@@ -554,23 +635,41 @@
     img.alt = "";
     img.draggable = false;
     img.referrerPolicy = "no-referrer";
-    img.src = candidates[idx];
 
-    img.addEventListener("load", () => {
-      wrap.classList.add("has-favicon");
-    });
-
-    img.addEventListener("error", () => {
+    function advanceCandidate() {
       idx += 1;
       if (idx < candidates.length) {
-        img.src = candidates[idx];
+        wrap.classList.remove("has-favicon");
+        img.src = candidates[idx].url;
       } else {
         wrap.classList.remove("has-favicon");
         wrap.style.background = tab.color || "#27272a";
         wrap.replaceChildren(document.createTextNode(fallbackText));
       }
+    }
+
+    img.addEventListener("load", async () => {
+      const loadedIdx = idx;
+      if (!img.naturalWidth || !img.naturalHeight) {
+        advanceCandidate();
+        return;
+      }
+      if (candidates[loadedIdx] && candidates[loadedIdx].isChromeFavicon) {
+        const isDefault = await isDefaultChromeFavicon(img);
+        if (idx !== loadedIdx || !wrap.isConnected) return;
+        if (isDefault) {
+          advanceCandidate();
+          return;
+        }
+      }
+      wrap.classList.add("has-favicon");
     });
 
+    img.addEventListener("error", () => {
+      advanceCandidate();
+    });
+
+    img.src = candidates[idx].url;
     wrap.appendChild(img);
     return wrap;
   }
@@ -749,11 +848,19 @@
     return `<svg viewBox="0 0 32 32" width="${s}" height="${s}" fill="none"><path d="M8.5 22.5h14.5a4.5 4.5 0 0 0 .6-9 6.2 6.2 0 0 0-11.9-1.4A4.8 4.8 0 0 0 8.5 22.5Z" fill="rgba(203,213,225,0.85)"/></svg>`;
   }
 
+  let weatherReqSeq = 0;
+  let weatherAbortCtrl = null;
+
   async function updateWeather(config, onSaveWeatherCache, forceRefresh) {
+    const mySeq = ++weatherReqSeq;
     const weatherBtn = document.getElementById("floating-weather");
     if (!weatherBtn) return null;
 
     if (!config.widgets.weather) {
+      if (weatherAbortCtrl) {
+        weatherAbortCtrl.abort();
+        weatherAbortCtrl = null;
+      }
       weatherBtn.classList.add("hidden");
       closeWeatherPopover();
       if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
@@ -763,6 +870,7 @@
     weatherBtn.classList.remove("hidden");
 
     const applyText = (bundle) => {
+      if (mySeq !== weatherReqSeq || !config.widgets.weather) return;
       const cur = bundle.current || bundle;
       const info = decodeWeatherCode(cur.weather_code);
       const tempText = Number.isFinite(cur.temperature_2m) ? `${Math.round(cur.temperature_2m)}°C` : "—";
@@ -779,9 +887,15 @@
       return cached;
     }
 
-    weatherBtn.textContent = `${config.weather.city || "Москва"} · ...`;
+    if (cached && cached.current) {
+      applyText(cached);
+    } else {
+      weatherBtn.textContent = `${config.weather.city || "Москва"} · ...`;
+    }
 
+    if (weatherAbortCtrl) weatherAbortCtrl.abort();
     const ctrl = new AbortController();
+    weatherAbortCtrl = ctrl;
     const timeoutId = setTimeout(() => ctrl.abort(), 8000);
     try {
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${config.weather.latitude}&longitude=${config.weather.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&wind_speed_unit=ms&forecast_days=5&timezone=auto`;
@@ -789,6 +903,7 @@
       if (!res.ok) throw new Error("HTTP error");
       const json = await res.json();
       if (!json.current) throw new Error("No weather data");
+      if (mySeq !== weatherReqSeq || !config.widgets.weather) return null;
       const bundle = {
         current: json.current,
         hourly: json.hourly || null,
@@ -799,6 +914,7 @@
       applyText(bundle);
       return bundle;
     } catch {
+      if (mySeq !== weatherReqSeq || !config.widgets.weather) return null;
       if (cached) {
         applyText(cached);
         return cached;
@@ -807,19 +923,26 @@
       return null;
     } finally {
       clearTimeout(timeoutId);
+      if (weatherAbortCtrl === ctrl) weatherAbortCtrl = null;
     }
   }
 
   let weatherOutsideHandler = null;
+  let weatherOutsideTimer = null;
 
   function isWeatherPopoverOpen() {
     const pop = document.getElementById("weather-popover");
-    return pop && !pop.classList.contains("hidden");
+    return pop && !pop.classList.contains("hidden") && !pop.classList.contains("is-closing");
   }
 
   function closeWeatherPopover() {
     const pop = document.getElementById("weather-popover");
-    if (pop) pop.classList.add("hidden");
+    if (window.AuraUI) window.AuraUI.hideEl(pop, 180);
+    else if (pop) pop.classList.add("hidden");
+    if (weatherOutsideTimer) {
+      clearTimeout(weatherOutsideTimer);
+      weatherOutsideTimer = null;
+    }
     if (weatherOutsideHandler) {
       document.removeEventListener("mousedown", weatherOutsideHandler);
       weatherOutsideHandler = null;
@@ -831,22 +954,30 @@
     const anchor = document.getElementById("floating-weather");
     if (!pop) return;
 
-    if (!pop.classList.contains("hidden")) {
+    if (!pop.classList.contains("hidden") && !pop.classList.contains("is-closing")) {
       closeWeatherPopover();
       return;
     }
 
     renderWeatherPopoverContents(pop, config, callbacks);
-    pop.classList.remove("hidden");
+    if (window.AuraUI) window.AuraUI.showEl(pop);
+    else pop.classList.remove("hidden");
     if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
 
+    if (weatherOutsideTimer) {
+      clearTimeout(weatherOutsideTimer);
+      weatherOutsideTimer = null;
+    }
     if (weatherOutsideHandler) document.removeEventListener("mousedown", weatherOutsideHandler);
     weatherOutsideHandler = (e) => {
       if (!pop.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) {
         closeWeatherPopover();
       }
     };
-    setTimeout(() => document.addEventListener("mousedown", weatherOutsideHandler), 0);
+    weatherOutsideTimer = setTimeout(() => {
+      weatherOutsideTimer = null;
+      if (weatherOutsideHandler) document.addEventListener("mousedown", weatherOutsideHandler);
+    }, 0);
   }
 
   function renderWeatherPopoverContents(pop, config, callbacks) {
@@ -914,16 +1045,25 @@
     const cityResults = document.createElement("div");
     cityResults.className = "city-results hidden";
 
+    let popCitySeq = 0;
+    let popCityAbort = null;
+
     async function doSearch() {
       const q = cityInput.value.trim();
       if (!q) return;
+      const mySeq = ++popCitySeq;
+      if (popCityAbort) popCityAbort.abort();
+      popCityAbort = new AbortController();
       cityResults.classList.remove("hidden");
       cityResults.textContent = "Поиск...";
       try {
         const r = await fetch(
-          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=4&language=ru&format=json`
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=4&language=ru&format=json`,
+          { signal: popCityAbort.signal }
         );
+        if (!r.ok) throw new Error("HTTP error");
         const data = await r.json();
+        if (mySeq !== popCitySeq) return;
         cityResults.replaceChildren();
         if (!data.results || !data.results.length) {
           cityResults.textContent = "Город не найден";
@@ -940,8 +1080,9 @@
           });
           cityResults.appendChild(b);
         });
-      } catch {
-        cityResults.textContent = "Ошибка сети";
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        if (mySeq === popCitySeq) cityResults.textContent = "Ошибка сети";
       }
     }
 
@@ -1145,6 +1286,7 @@
   window.AuraWidgets = {
     SEARCH_ENGINES,
     normalizeUrl,
+    clearClockTimer,
     renderClock,
     renderSearch,
     renderTabs,

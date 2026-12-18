@@ -29,13 +29,15 @@
   const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
   let updateCheckInFlight = false;
   let autoUpdateCheckedInSession = false;
+  let renderAllSeq = 0;
+  let parallaxRaf = 0;
 
   function getCurrentVersion() {
     if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest) {
       const manifest = chrome.runtime.getManifest();
       if (manifest && manifest.version) return manifest.version;
     }
-    return "1.4.5";
+    return "1.4.6";
   }
 
   function isUpdateAvailable() {
@@ -54,15 +56,15 @@
     const statusEl = document.getElementById("update-status-label");
     if (statusEl) {
       if (available) {
-        statusEl.textContent = `Установлена v${cur} · Доступна новая версия v${upd.latestVersion}`;
+        statusEl.textContent = `Установлена v${cur} (beta) · Доступна новая версия v${upd.latestVersion}`;
       } else if (upd.lastCheckedAt) {
         const checkedTime = new Date(upd.lastCheckedAt).toLocaleTimeString("ru-RU", {
           hour: "2-digit",
           minute: "2-digit"
         });
-        statusEl.textContent = `Установлена v${cur} · Актуально (проверено в ${checkedTime})`;
+        statusEl.textContent = `Установлена v${cur} (beta) · Актуально (проверено в ${checkedTime})`;
       } else {
-        statusEl.textContent = `Установлена версия v${cur}`;
+        statusEl.textContent = `Установлена версия v${cur} (beta)`;
       }
     }
 
@@ -153,6 +155,10 @@
     document.body.classList.toggle("use-spotlight", app.parallax !== false);
 
     if (app.parallax === false) {
+      if (parallaxRaf) {
+        cancelAnimationFrame(parallaxRaf);
+        parallaxRaf = 0;
+      }
       document.documentElement.style.setProperty("--px", "0px");
       document.documentElement.style.setProperty("--py", "0px");
     }
@@ -245,7 +251,8 @@
 
   function hideContextMenu() {
     const menu = document.getElementById("context-menu");
-    if (menu) menu.classList.add("hidden");
+    if (window.AuraUI) window.AuraUI.hideEl(menu, 160);
+    else if (menu) menu.classList.add("hidden");
   }
 
   function showContextMenu(x, y, items) {
@@ -278,12 +285,20 @@
       menu.appendChild(btn);
     });
 
-    menu.classList.remove("hidden");
+    if (window.AuraUI) window.AuraUI.showEl(menu);
+    else menu.classList.remove("hidden");
     const rect = menu.getBoundingClientRect();
-    const clampedX = Math.min(x, window.innerWidth - rect.width - 12);
-    const clampedY = Math.min(y, window.innerHeight - rect.height - 12);
-    menu.style.left = `${Math.max(12, clampedX)}px`;
-    menu.style.top = `${Math.max(12, clampedY)}px`;
+    const clampedX = Math.max(12, Math.min(x, window.innerWidth - rect.width - 12));
+    const clampedY = Math.max(12, Math.min(y, window.innerHeight - rect.height - 12));
+    menu.style.left = `${clampedX}px`;
+    menu.style.top = `${clampedY}px`;
+    const originX = clampedX < x ? "right" : "left";
+    const originY = clampedY < y ? "bottom" : "top";
+    menu.style.transformOrigin = `${originY} ${originX}`;
+    menu.style.animation = "none";
+    void menu.offsetWidth;
+    menu.style.animation = "";
+    if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
   }
 
   function renderTabsSection() {
@@ -355,6 +370,7 @@
   }
 
   async function renderAll() {
+    const myRenderSeq = ++renderAllSeq;
     const isEnabled = config.enabled !== false;
     document.body.classList.toggle("aura-disabled", !isEnabled);
 
@@ -364,6 +380,9 @@
       }
       if (window.AuraWallpapers && window.AuraWallpapers.stopAllMedia) {
         window.AuraWallpapers.stopAllMedia();
+      }
+      if (window.AuraWidgets && window.AuraWidgets.clearClockTimer) {
+        window.AuraWidgets.clearClockTimer();
       }
       if (window.AuraMusic) {
         window.AuraMusic.renderMusic(document.getElementById("music-player"), { widgets: { music: false } });
@@ -414,11 +433,19 @@
       : Promise.resolve();
 
     await wallpaperPromise;
+    if (myRenderSeq !== renderAllSeq) return;
+    await Promise.race([
+      musicPromise,
+      new Promise((resolve) => setTimeout(resolve, 450))
+    ]);
+    if (myRenderSeq !== renderAllSeq) return;
     if (config.appearance && config.appearance.glassStyle === "liquid" && window.AuraLiquidGlass) {
+      window.AuraLiquidGlass.refreshTargets();
       await Promise.race([
         window.AuraLiquidGlass.whenReady(),
-        new Promise((resolve) => setTimeout(resolve, 220))
+        new Promise((resolve) => setTimeout(resolve, 900))
       ]);
+      if (myRenderSeq !== renderAllSeq) return;
       document.body.classList.add("lg-ready");
     } else {
       document.body.classList.add("lg-ready");
@@ -431,6 +458,7 @@
 
     await weatherPromise;
     await musicPromise;
+    if (myRenderSeq !== renderAllSeq) return;
 
     if (
       !autoUpdateCheckedInSession &&
@@ -518,6 +546,7 @@
       ["select-greeting-mode", "select-search-engine", "select-icon-style"].forEach((id) => {
         window.AuraUI.syncEnhancedSelect(document.getElementById(id));
       });
+      syncVisibleDrawerIndicators();
     }
     renderUpdateUI();
   }
@@ -732,25 +761,51 @@
     });
   }
 
+  function syncVisibleDrawerIndicators() {
+    if (!window.AuraUI) return;
+    const drawer = document.getElementById("settings-drawer");
+    if (!drawer || drawer.classList.contains("hidden")) return;
+    window.AuraUI.syncSlidingIndicator(document.querySelector(".drawer-tabs"), ".drawer-tab.active");
+    ["font-style-control", "density-control", "glass-tone-control", "glass-style-control"].forEach((id) => {
+      window.AuraUI.syncSlidingIndicator(document.getElementById(id), ".seg3-btn.active");
+    });
+  }
+
   function openDrawer(tabName) {
     hideContextMenu();
-    document.getElementById("backdrop").classList.remove("hidden");
-    document.getElementById("settings-drawer").classList.remove("hidden");
+    const backdrop = document.getElementById("backdrop");
+    const drawer = document.getElementById("settings-drawer");
+    if (window.AuraUI) {
+      window.AuraUI.showEl(backdrop);
+      window.AuraUI.showEl(drawer);
+    } else {
+      backdrop.classList.remove("hidden");
+      drawer.classList.remove("hidden");
+    }
     if (tabName) switchDrawerTab(tabName);
+    requestAnimationFrame(() => syncVisibleDrawerIndicators());
     if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
   }
 
   function closeDrawer() {
-    document.getElementById("settings-drawer").classList.add("hidden");
+    const drawer = document.getElementById("settings-drawer");
+    if (window.AuraUI) window.AuraUI.hideEl(drawer, 240);
+    else drawer.classList.add("hidden");
     maybeHideBackdrop();
   }
 
+  function isOverlayClosedOrClosing(el) {
+    return !el || el.classList.contains("hidden") || el.classList.contains("is-closing");
+  }
+
   function maybeHideBackdrop() {
-    const drawerHidden = document.getElementById("settings-drawer").classList.contains("hidden");
-    const tabHidden = document.getElementById("tab-modal").classList.contains("hidden");
-    const cmdHidden = document.getElementById("cmd-palette").classList.contains("hidden");
+    const drawerHidden = isOverlayClosedOrClosing(document.getElementById("settings-drawer"));
+    const tabHidden = isOverlayClosedOrClosing(document.getElementById("tab-modal"));
+    const cmdHidden = isOverlayClosedOrClosing(document.getElementById("cmd-palette"));
     if (drawerHidden && tabHidden && cmdHidden) {
-      document.getElementById("backdrop").classList.add("hidden");
+      const backdrop = document.getElementById("backdrop");
+      if (window.AuraUI) window.AuraUI.hideEl(backdrop, 220);
+      else backdrop.classList.add("hidden");
     }
   }
 
@@ -764,6 +819,7 @@
     document.querySelectorAll(".drawer-pane").forEach((p) => {
       p.classList.toggle("active", p.dataset.pane === tabName);
     });
+    requestAnimationFrame(() => syncVisibleDrawerIndicators());
   }
 
   function setTabModalColor(hex) {
@@ -776,6 +832,7 @@
   function openTabModal(tab) {
     hideContextMenu();
     const modal = document.getElementById("tab-modal");
+    const backdrop = document.getElementById("backdrop");
     const titleEl = document.getElementById("tab-modal-title");
     const delBtn = document.getElementById("btn-delete-tab");
 
@@ -789,15 +846,24 @@
     titleEl.textContent = tab ? "Редактировать вкладку" : "Новая вкладка";
     delBtn.classList.toggle("hidden", !tab);
 
-    document.getElementById("backdrop").classList.remove("hidden");
-    modal.classList.remove("hidden");
+    if (window.AuraUI) {
+      window.AuraUI.showEl(backdrop);
+      window.AuraUI.showEl(modal);
+    } else {
+      backdrop.classList.remove("hidden");
+      modal.classList.remove("hidden");
+    }
     if (window.AuraLiquidGlass) window.AuraLiquidGlass.refreshTargets();
     document.getElementById("tab-input-url").focus();
   }
 
   function closeTabModal() {
-    if (window.AuraUI) window.AuraUI.closeColorPicker();
-    document.getElementById("tab-modal").classList.add("hidden");
+    if (window.AuraUI) {
+      window.AuraUI.closeColorPicker();
+      window.AuraUI.hideEl(document.getElementById("tab-modal"), 200);
+    } else {
+      document.getElementById("tab-modal").classList.add("hidden");
+    }
     maybeHideBackdrop();
   }
 
@@ -849,7 +915,6 @@
       window.AuraCommand.closePalette();
     });
 
-    let parallaxRaf = 0;
     let latestMouseX = 0;
     let latestMouseY = 0;
     let latestHoverCard = null;
@@ -978,17 +1043,26 @@
       applyAppearance(config);
     });
 
+    let settingsCitySeq = 0;
+    let settingsCityAbort = null;
+
     async function searchCity() {
       const q = document.getElementById("input-weather-city").value.trim();
       if (!q) return;
+      const mySeq = ++settingsCitySeq;
+      if (settingsCityAbort) settingsCityAbort.abort();
+      settingsCityAbort = new AbortController();
       const resultsEl = document.getElementById("weather-city-results");
       resultsEl.classList.remove("hidden");
       resultsEl.textContent = "Поиск города...";
       try {
         const res = await fetch(
-          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=ru&format=json`
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=ru&format=json`,
+          { signal: settingsCityAbort.signal }
         );
+        if (!res.ok) throw new Error("HTTP error");
         const data = await res.json();
+        if (mySeq !== settingsCitySeq) return;
         resultsEl.replaceChildren();
         if (!data.results || !data.results.length) {
           resultsEl.textContent = "Город не найден.";
@@ -1012,8 +1086,9 @@
           });
           resultsEl.appendChild(btn);
         });
-      } catch {
-        resultsEl.textContent = "Ошибка поиска города.";
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        if (mySeq === settingsCitySeq) resultsEl.textContent = "Ошибка поиска города.";
       }
     }
 
@@ -1100,10 +1175,13 @@
 
     function bindSlider(id, valId, suffix, setter, onLive) {
       const el = document.getElementById(id);
+      if (window.AuraUI && window.AuraUI.enhanceRangeSlider) {
+        window.AuraUI.enhanceRangeSlider(el);
+      }
       el.addEventListener("input", () => {
-        const val = Number(el.value);
-        setter(val);
-        document.getElementById(valId).textContent = `${val}${suffix}`;
+        const rounded = Math.round(Number(el.value));
+        setter(rounded);
+        document.getElementById(valId).textContent = `${rounded}${suffix}`;
         updateRangeProgress(el);
         onLive();
       });
@@ -1214,7 +1292,7 @@
       a.href = url;
       a.download = "aura-studio-settings.json";
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       showToast("Настройки экспортированы");
     });
 
@@ -1275,12 +1353,23 @@
 
     document.getElementById("btn-copy-update-path").addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText("%LOCALAPPDATA%\\AuraStudio\\update.bat");
-        showToast("Путь к update.bat скопирован");
+        await navigator.clipboard.writeText('cmd /c "%LOCALAPPDATA%\\AuraStudio\\update.bat"');
+        showToast("Команда скопирована — вставьте в Win+R");
       } catch {
         showToast("Не удалось скопировать");
       }
     });
+
+    const reloadExtBtn = document.getElementById("btn-reload-extension");
+    if (reloadExtBtn) {
+      reloadExtBtn.addEventListener("click", () => {
+        if (typeof chrome !== "undefined" && chrome.runtime && typeof chrome.runtime.reload === "function") {
+          chrome.runtime.reload();
+        } else {
+          showToast("Перезагрузка доступна внутри расширения Chrome");
+        }
+      });
+    }
 
     document.getElementById("btn-banner-update").addEventListener("click", () => {
       openDrawer("settings");
@@ -1360,15 +1449,24 @@
         }
       } else if (e.key === "Escape") {
         if (window.AuraUI) {
-          window.AuraUI.closeColorPicker();
-          window.AuraUI.closeSelectMenu();
+          const closedPicker = window.AuraUI.closeColorPicker();
+          const closedSelect = window.AuraUI.closeSelectMenu();
+          if (closedPicker || closedSelect) return;
         }
-        window.AuraWidgets.closeWeatherPopover();
+        const ctxMenu = document.getElementById("context-menu");
+        if (ctxMenu && !ctxMenu.classList.contains("hidden") && !ctxMenu.classList.contains("is-closing")) {
+          hideContextMenu();
+          return;
+        }
+        if (window.AuraWidgets.isWeatherPopoverOpen()) {
+          window.AuraWidgets.closeWeatherPopover();
+          return;
+        }
         if (window.AuraMusic) {
-          window.AuraMusic.closeLauncherPopover();
-          window.AuraMusic.collapseIsland();
+          const closedLauncher = window.AuraMusic.closeLauncherPopover();
+          const collapsedIsland = window.AuraMusic.collapseIsland();
+          if (closedLauncher || collapsedIsland) return;
         }
-        hideContextMenu();
         closeDrawer();
         closeTabModal();
         window.AuraCommand.closePalette();
@@ -1389,6 +1487,7 @@
           }
           config = await window.AuraStorage.loadConfig();
           await renderAll();
+          if (gridsInitialized) await renderAllWallpaperGrids();
         }
       });
     }

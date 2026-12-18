@@ -59,42 +59,63 @@
   }
 
   function makeMap(w, h, radius, border, mapBlur) {
+    const scaleFactor = Math.max(w, h) > 500 ? 0.5 : 1;
+    const cw = Math.max(16, Math.round(w * scaleFactor));
+    const ch = Math.max(16, Math.round(h * scaleFactor));
+    const cr = radius * scaleFactor;
     const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
+    canvas.width = cw;
+    canvas.height = ch;
     const ctx = canvas.getContext("2d");
 
-    const gx = ctx.createLinearGradient(0, 0, w, 0);
+    const gx = ctx.createLinearGradient(0, 0, cw, 0);
     gx.addColorStop(0, "rgb(0,0,0)");
     gx.addColorStop(1, "rgb(255,0,0)");
     ctx.fillStyle = gx;
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, cw, ch);
 
-    const gy = ctx.createLinearGradient(0, 0, 0, h);
+    const gy = ctx.createLinearGradient(0, 0, 0, ch);
     gy.addColorStop(0, "rgb(0,0,0)");
     gy.addColorStop(1, "rgb(0,0,255)");
     ctx.globalCompositeOperation = "difference";
     ctx.fillStyle = gy;
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, cw, ch);
 
     ctx.globalCompositeOperation = "source-over";
-    const inset = Math.min(34, border * Math.min(w, h));
-    ctx.filter = "blur(" + mapBlur + "px)";
+    const inset = Math.min(34, border * Math.min(w, h)) * scaleFactor;
+    ctx.filter = "blur(" + (mapBlur * scaleFactor) + "px)";
     ctx.fillStyle = "rgba(128,128,128,0.95)";
     ctx.beginPath();
     ctx.roundRect(
       inset,
       inset,
-      Math.max(1, w - inset * 2),
-      Math.max(1, h - inset * 2),
-      Math.max(2, radius - inset)
+      Math.max(1, cw - inset * 2),
+      Math.max(1, ch - inset * 2),
+      Math.max(2, cr - inset)
     );
     ctx.fill();
     ctx.filter = "none";
     return canvas.toDataURL();
   }
 
-  function buildFilter(id, scales, w, h, dataUrl) {
+  function makeMask(w, h, radius) {
+    const scaleFactor = Math.max(w, h) > 900 ? 0.5 : 1;
+    const cw = Math.max(16, Math.round(w * scaleFactor));
+    const ch = Math.max(16, Math.round(h * scaleFactor));
+    const cr = Math.min(radius * scaleFactor, Math.min(cw, ch) / 2);
+    const canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.roundRect(0, 0, cw, ch, Math.max(0, cr));
+    ctx.fill();
+    return canvas.toDataURL();
+  }
+
+  function buildFilter(id, scales, w, h, dataUrl, maskUrl) {
     const filter = document.createElementNS(SVG_NS, "filter");
     filter.setAttribute("id", id);
     filter.setAttribute("x", "0");
@@ -149,7 +170,24 @@
     blend2.setAttribute("in", "c01");
     blend2.setAttribute("in2", channels[2]);
     blend2.setAttribute("mode", "screen");
+    blend2.setAttribute("result", "c012");
     filter.appendChild(blend2);
+
+    const feMask = document.createElementNS(SVG_NS, "feImage");
+    feMask.setAttribute("x", "0");
+    feMask.setAttribute("y", "0");
+    feMask.setAttribute("width", String(w));
+    feMask.setAttribute("height", String(h));
+    feMask.setAttribute("href", maskUrl);
+    feMask.setAttribute("result", "mask");
+    feMask.setAttribute("preserveAspectRatio", "none");
+    filter.appendChild(feMask);
+
+    const comp = document.createElementNS(SVG_NS, "feComposite");
+    comp.setAttribute("in", "c012");
+    comp.setAttribute("in2", "mask");
+    comp.setAttribute("operator", "in");
+    filter.appendChild(comp);
 
     ensureDefs().appendChild(filter);
     return filter;
@@ -162,6 +200,18 @@
     return Math.round(Math.min(r, Math.min(w, h) / 2));
   }
 
+  function cleanupWarmEl(entry) {
+    if (!entry) return;
+    if (entry.warmTimer) {
+      clearTimeout(entry.warmTimer);
+      entry.warmTimer = null;
+    }
+    if (entry.warmEl) {
+      entry.warmEl.remove();
+      entry.warmEl = null;
+    }
+  }
+
   function acquireFilter(w, h, radius, o) {
     const key = [w, h, radius, o.scale, o.chroma, o.border, o.mapBlur].join(":");
     let entry = filterCache.get(key);
@@ -172,14 +222,46 @@
     const id = "aura-lg-" + (++uid);
     const scales = [o.scale, o.scale + o.chroma, o.scale + 2 * o.chroma];
     const dataUrl = makeMap(w, h, radius, o.border, o.mapBlur);
-    const filter = buildFilter(id, scales, w, h, dataUrl);
+    const maskUrl = makeMask(w, h, radius);
+    const filter = buildFilter(id, scales, w, h, dataUrl, maskUrl);
     const img = new Image();
     img.src = dataUrl;
-    entry = { key, id, filter, refs: 1, img, ready: false, readyPromise: null };
-    entry.readyPromise = (typeof img.decode === "function" ? img.decode() : Promise.resolve())
-      .catch(() => {})
+    const maskImg = new Image();
+    maskImg.src = maskUrl;
+
+    let warmEl = null;
+    if (document.body) {
+      warmEl = document.createElement("div");
+      warmEl.setAttribute("aria-hidden", "true");
+      warmEl.setAttribute("data-aura-lg-warm", "1");
+      const val = "blur(" + activeBlurPx + "px) saturate(" + activeSaturate + ") url(#" + id + ")";
+      warmEl.style.cssText =
+        "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:1;border-radius:" +
+        radius +
+        "px;";
+      warmEl.style.backdropFilter = val;
+      warmEl.style.webkitBackdropFilter = val;
+      document.body.appendChild(warmEl);
+    }
+
+    entry = { key, id, filter, refs: 1, img, maskImg, warmEl, warmTimer: null, ready: false, readyPromise: null };
+    entry.readyPromise = Promise.all([
+      (typeof img.decode === "function" ? img.decode() : Promise.resolve()).catch(() => {}),
+      (typeof maskImg.decode === "function" ? maskImg.decode() : Promise.resolve()).catch(() => {})
+    ])
+      .then(
+        () =>
+          new Promise((resolve) => {
+            requestAnimationFrame(() => {
+              setTimeout(() => requestAnimationFrame(resolve), 48);
+            });
+          })
+      )
       .then(() => {
         entry.ready = true;
+        if (entry.warmEl) {
+          entry.warmTimer = setTimeout(() => cleanupWarmEl(entry), 500);
+        }
       });
     filterCache.set(key, entry);
     return entry;
@@ -191,13 +273,15 @@
     if (!entry) return;
     entry.refs -= 1;
     if (entry.refs <= 0) {
+      cleanupWarmEl(entry);
       entry.filter.remove();
       filterCache.delete(key);
     }
   }
 
   function applyBackdrop(el, filterId) {
-    const val = (filterId ? "url(#" + filterId + ") " : "") + "blur(" + activeBlurPx + "px) saturate(" + activeSaturate + ")";
+    const base = "blur(" + activeBlurPx + "px) saturate(" + activeSaturate + ")";
+    const val = filterId ? base + " url(#" + filterId + ")" : base;
     el.style.backdropFilter = val;
     el.style.webkitBackdropFilter = val;
   }
@@ -212,7 +296,7 @@
       if (!activeEnabled || !el.isConnected) return;
       const w = Math.round(el.offsetWidth);
       const h = Math.round(el.offsetHeight);
-      if (!w || !h || w > 1200 || h > 1400) return;
+      if (!w || !h || w > 1600 || h > 1800) return;
       const r = resolveRadius(el, w, h);
       const nextKey = [w, h, r, o.scale, o.chroma, o.border, o.mapBlur].join(":");
       if (nextKey !== currentKey) {
@@ -281,6 +365,15 @@
     observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
         if (svgHost && (m.target === svgHost || svgHost.contains(m.target))) continue;
+        if (m.target instanceof Element && m.target.hasAttribute("data-aura-lg-warm")) continue;
+        if (
+          m.type === "childList" &&
+          [...m.addedNodes, ...m.removedNodes].every(
+            (n) => n instanceof Element && n.hasAttribute("data-aura-lg-warm")
+          )
+        ) {
+          continue;
+        }
         scheduleRefresh();
         return;
       }
@@ -307,6 +400,7 @@
   function destroyAll() {
     stopObserver();
     Array.from(instances.values()).forEach((inst) => inst.destroy());
+    filterCache.forEach((entry) => cleanupWarmEl(entry));
   }
 
   function refreshTargets() {
